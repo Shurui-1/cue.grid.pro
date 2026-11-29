@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="ru">
+<html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Rekordbox Auto Cue Generator</title>
+  <title>CueGrid Pro — Rekordbox Auto Cue Generator</title>
   <link rel="icon" type="image/png" href="/static/icon.png">
   <link rel="stylesheet" href="/static/style.css">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -22,22 +22,29 @@
       </div>
       <div>
         <h1 class="logo-title">CueGrid Pro <span class="badge-dj">Rekordbox</span></h1>
-        <p class="logo-subtitle">Автоматическая расстановка Hot Cues и Memory Cues по барам</p>
+        <p class="logo-subtitle" data-i18n="logoSubtitle">Automatic Hot Cues &amp; Memory Cues placement by bars</p>
       </div>
     </div>
     
     <div class="header-actions">
+      <!-- Language Switcher -->
+      <div class="lang-switcher" role="group" aria-label="Language">
+        <button type="button" class="lang-btn active" data-lang="en" aria-pressed="true" title="English">EN</button>
+        <button type="button" class="lang-btn" data-lang="de" aria-pressed="false" title="Deutsch">DE</button>
+        <button type="button" class="lang-btn" data-lang="ru" aria-pressed="false" title="Русский">RU</button>
+      </div>
+
       <button id="btnGuide" class="btn btn-secondary">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="icon-sm">
           <circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/>
         </svg>
-        Инструкция для Rekordbox
+        <span data-i18n="btnGuide">Rekordbox Guide</span>
       </button>
       <button id="btnExportXml" class="btn btn-primary" disabled>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="icon-sm">
           <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>
         </svg>
-        Экспорт в rekordbox.xml (<span id="exportCount">0</span>)
+        <span data-i18n="btnExportXmlPrefix">Export to rekordbox.xml</span> (<span id="exportCount">0</span>)
       </button>
     </div>
   </header>
@@ -51,10 +58,10 @@
             <circle cx="12" cy="12" r="3"/>
             <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/>
           </svg>
-          <h2>Параметры расстановки точек</h2>
+          <h2 data-i18n="settingsTitle">Cue Placement Settings</h2>
         </div>
-        <button id="btnApplyAll" class="btn btn-sm btn-accent" title="Применить текущие настройки ко всем загруженным трекам">
-          ⚡ Пересчитать для всех треков
+        <button id="btnApplyAll" class="btn btn-sm btn-accent" data-i18n="btnApplyAll" data-i18n-title="btnApplyAllTitle" title="Apply current settings to all loaded tracks">
+          ⚡ Recalculate All Tracks
         </button>
       </div>
 
@@ -62,17 +69,17 @@
         <!-- Bar Interval -->
         <div class="setting-item">
           <label class="setting-label">
-            Интервал баров (тактов)
-            <span class="tooltip" title="Шаг расстановки точек. Например, 16 или 32 бара — стандартная структура треков в EDM / House / Techno.">ⓘ</span>
+            <span data-i18n="barIntervalLabel">Bar Interval</span>
+            <span class="tooltip" data-i18n-title="barIntervalTooltip" title="Step size for placing cue points. For example, 16 or 32 bars is standard phrasing in EDM / House / Techno.">ⓘ</span>
           </label>
           <div class="interval-selector">
-            <button type="button" class="btn-pill" data-interval="8">8 баров</button>
-            <button type="button" class="btn-pill active" data-interval="16">16 баров</button>
-            <button type="button" class="btn-pill" data-interval="32">32 бара</button>
-            <button type="button" class="btn-pill" data-interval="64">64 бара</button>
+            <button type="button" class="btn-pill" data-interval="8" data-i18n="bars8">8 bars</button>
+            <button type="button" class="btn-pill active" data-interval="16" data-i18n="bars16">16 bars</button>
+            <button type="button" class="btn-pill" data-interval="32" data-i18n="bars32">32 bars</button>
+            <button type="button" class="btn-pill" data-interval="64" data-i18n="bars64">64 bars</button>
             <div class="custom-interval">
-              <input type="number" id="customIntervalInput" min="1" max="128" placeholder="Свой">
-              <span>б</span>
+              <input type="number" id="customIntervalInput" min="1" max="128" data-i18n-placeholder="customIntervalPlaceholder" placeholder="Custom">
+              <span data-i18n="customIntervalUnit">b</span>
             </div>
           </div>
         </div>
@@ -80,22 +87,22 @@
         <!-- BPM Range -->
         <div class="setting-item">
           <label class="setting-label">
-            Диапазон анализа BPM
-            <span class="tooltip" title="Ограничивает темп при анализе, предотвращая ошибки определения вдвое (x2) или вполовину (/2).">ⓘ</span>
+            <span data-i18n="bpmRangeLabel">BPM Analysis Range</span>
+            <span class="tooltip" data-i18n-title="bpmRangeTooltip" title="Constrains tempo detection to prevent double-time (x2) or half-time (/2) errors.">ⓘ</span>
           </label>
           <div class="bpm-range-control">
             <select id="bpmRangeSelect" class="form-select">
-              <option value="60-180" selected>60 — 180 BPM (Авто / Стандарт)</option>
-              <option value="115-160">115 — 160 BPM (House / Techno)</option>
-              <option value="70-140">70 — 140 BPM (Hip-Hop / Trap / Dubstep)</option>
-              <option value="90-180">90 — 180 BPM (D&B / Bass / Breaks)</option>
-              <option value="130-190">130 — 190 BPM (Hardstyle / Psy / Rave)</option>
-              <option value="custom">Свой диапазон...</option>
+              <option value="60-180" selected data-i18n="bpmRangeAuto">60 — 180 BPM (Auto / Standard)</option>
+              <option value="115-160" data-i18n="bpmRangeHouse">115 — 160 BPM (House / Techno)</option>
+              <option value="70-140" data-i18n="bpmRangeHipHop">70 — 140 BPM (Hip-Hop / Trap / Dubstep)</option>
+              <option value="90-180" data-i18n="bpmRangeDnb">90 — 180 BPM (D&amp;B / Bass / Breaks)</option>
+              <option value="130-190" data-i18n="bpmRangeHard">130 — 190 BPM (Hardstyle / Psy / Rave)</option>
+              <option value="custom" data-i18n="bpmRangeCustom">Custom range...</option>
             </select>
             <div id="customBpmRangeWrap" class="custom-bpm-inputs hidden">
-              <input type="number" id="minBpmInput" min="30" max="300" placeholder="Min" value="60" class="input-num-sm" title="Минимальный BPM">
+              <input type="number" id="minBpmInput" min="30" max="300" placeholder="Min" value="60" class="input-num-sm" data-i18n-title="minBpmTitle" title="Minimum BPM">
               <span class="range-dash">—</span>
-              <input type="number" id="maxBpmInput" min="40" max="350" placeholder="Max" value="180" class="input-num-sm" title="Максимальный BPM">
+              <input type="number" id="maxBpmInput" min="40" max="350" placeholder="Max" value="180" class="input-num-sm" data-i18n-title="maxBpmTitle" title="Maximum BPM">
             </div>
           </div>
         </div>
@@ -103,72 +110,70 @@
         <!-- Cue Type -->
         <div class="setting-item">
           <label class="setting-label">
-            Тип меток в Rekordbox
-            <span class="tooltip" title="Hot Cues: цветные кнопки A-H на пэдах. Memory Cues: точки памяти для обратного отсчета баров.">ⓘ</span>
+            <span data-i18n="cueModeLabel">Rekordbox Cue Type</span>
+            <span class="tooltip" data-i18n-title="cueModeTooltip" title="Hot Cues: colored A-H performance pads. Memory Cues: memory markers for bar countdown on CDJ/XDJ.">ⓘ</span>
           </label>
           <select id="cueModeSelect" class="form-select">
-            <option value="both" selected>Hot Cues + Memory Cues (Рекомендуется)</option>
-            <option value="hot_cues">Только Hot Cues (A-H кнопки)</option>
-            <option value="memory_cues">Только Memory Cues (Точки памяти)</option>
+            <option value="both" selected data-i18n="cueModeBoth">Hot Cues + Memory Cues (Recommended)</option>
+            <option value="hot_cues" data-i18n="cueModeHot">Hot Cues Only (A-H pads)</option>
+            <option value="memory_cues" data-i18n="cueModeMemory">Memory Cues Only</option>
           </select>
         </div>
 
         <!-- Naming Template -->
         <div class="setting-item">
           <label class="setting-label">
-            Название меток
-            <span class="tooltip" title="Шаблон текста для отображения в Rekordbox и на экранах CDJ">ⓘ</span>
+            <span data-i18n="namingLabel">Cue Naming Template</span>
+            <span class="tooltip" data-i18n-title="namingTooltip" title="Text format shown on cue points in Rekordbox and CDJ displays">ⓘ</span>
           </label>
           <select id="namingTemplateSelect" class="form-select">
-            <option value="{bar} Bars" selected>0 Bars, 16 Bars, 32 Bars...</option>
-            <option value="Bar {bar_num}">Bar 1, Bar 17, Bar 33...</option>
-            <option value="structure">Intro, Build, Drop, Break...</option>
-            <option value="{cue_letter} - {bar}b">A - 0b, B - 16b, C - 32b...</option>
+            <option value="{bar} Bars" selected data-i18n="namingBars">0 Bars, 16 Bars, 32 Bars...</option>
+            <option value="Bar {bar_num}" data-i18n="namingBarNum">Bar 1, Bar 17, Bar 33...</option>
+            <option value="structure" data-i18n="namingStructure">Intro, Build, Drop, Break...</option>
+            <option value="{cue_letter} - {bar}b" data-i18n="namingLetter">A - 0b, B - 16b, C - 32b...</option>
           </select>
         </div>
 
         <!-- Max Hot Cues -->
         <div class="setting-item">
           <label class="setting-label">
-            Макс. Hot Cues (A-H)
-            <span class="tooltip" title="Количество Hot Cues. Rekordbox поддерживает 8 (A-H) или 16 (A-P)">ⓘ</span>
+            <span data-i18n="maxHotLabel">Max Hot Cues (A-H)</span>
+            <span class="tooltip" data-i18n-title="maxHotTooltip" title="Number of Hot Cues. Rekordbox supports 8 (A-H) or 16 (A-P)">ⓘ</span>
           </label>
           <select id="maxHotCuesSelect" class="form-select">
-            <option value="8" selected>8 точек (Банк 1: A-H)</option>
-            <option value="16">16 точек (Банки 1 и 2: A-P)</option>
-            <option value="4">4 точки (A-D)</option>
-            <option value="0">Без ограничений</option>
+            <option value="8" selected data-i18n="maxHot8">8 cues (Bank 1: A-H)</option>
+            <option value="16" data-i18n="maxHot16">16 cues (Banks 1 &amp; 2: A-P)</option>
+            <option value="4" data-i18n="maxHot4">4 cues (A-D)</option>
+            <option value="0" data-i18n="maxUnlimited">Unlimited</option>
           </select>
         </div>
-
-
 
         <!-- Max Memory Cues -->
         <div class="setting-item">
           <label class="setting-label">
-            Макс. Memory Cues
-            <span class="tooltip" title="Лимит количества точек памяти (Memory Cue). Стандарт Rekordbox — до 8 точек.">ⓘ</span>
+            <span data-i18n="maxMemLabel">Max Memory Cues</span>
+            <span class="tooltip" data-i18n-title="maxMemTooltip" title="Maximum number of Memory Cues. Rekordbox standard is up to 8 points.">ⓘ</span>
           </label>
           <select id="maxMemoryCuesSelect" class="form-select">
-            <option value="8" selected>8 точек (Стандарт Rekordbox)</option>
-            <option value="16">16 точек</option>
-            <option value="4">4 точки</option>
-            <option value="0">Без ограничений</option>
+            <option value="8" selected data-i18n="maxMem8">8 cues (Rekordbox Standard)</option>
+            <option value="16" data-i18n="maxMem16">16 cues</option>
+            <option value="4" data-i18n="maxMem4">4 cues</option>
+            <option value="0" data-i18n="maxUnlimited">Unlimited</option>
           </select>
         </div>
 
         <!-- Deep Drop-Anchored Analysis Mode -->
         <div class="setting-item full-width-setting" style="margin-top: 4px; padding-top: 14px;">
           <label class="setting-label">
-            Режим точности анализа сетки (Beatgrid &amp; Drop Analysis)
-            <span class="tooltip" title="При включении анализирует трек глубже и дольше: находит первый мощный дроп (вступление баса и бочки), вычисляет эталонный BPM на дропе и отсчитывает сетку от первого дропа к началу трека.">ⓘ</span>
+            <span data-i18n="dropModeSectionLabel">Beatgrid Analysis Precision (Beatgrid &amp; Drop Analysis)</span>
+            <span class="tooltip" data-i18n-title="dropModeTooltip" title="When enabled, analyzes tracks more deeply: detects the first heavy drop (sub-bass &amp; kick entry), verifies reference BPM on the drop, and back-propagates the grid from the first drop to the track start.">ⓘ</span>
           </label>
-          <label class="export-checkbox-card drop-anchor-card" title="Глубокий анализ: находит первый дроп в треке и выстраивает всю тактовую сетку и точки, отталкиваясь ровно от первого удара дропа">
+          <label class="export-checkbox-card drop-anchor-card" data-i18n-title="dropModeCardTitleAttr" title="Deep analysis: detects the first drop and anchors the entire beatgrid and cue points to the first beat of the drop">
             <input type="checkbox" id="chkDropAnchorMode">
             <div class="checkbox-indicator"></div>
             <div class="checkbox-text">
-              <span class="checkbox-title">🔥 Глубокий анализ сетки от Первого Дропа (Drop-Anchored Grid) <span class="badge-pro">PRO Точность</span></span>
-              <span class="checkbox-desc">Анализирует трек дольше: ищет первый дроп (вход саб-баса и бочки), проверяет BPM по дропу и отсчитывает сетку назад к началу трека, чтобы точки (8/16/32 бара) попадали ровно в дроп даже после сложных интро без бочки.</span>
+              <span class="checkbox-title" data-i18n-html="dropModeTitleHtml">🔥 Deep First-Drop Beatgrid Analysis (Drop-Anchored Grid) <span class="badge-pro">PRO Precision</span></span>
+              <span class="checkbox-desc" data-i18n="dropModeDesc">Takes longer to analyze: detects the first drop (sub-bass &amp; kick entry), verifies BPM on the drop, and aligns the grid backwards to the start of the track so 8/16/32-bar cues hit the drop accurately even after drumless intros.</span>
             </div>
           </label>
         </div>
@@ -176,43 +181,43 @@
         <!-- XML Export Options Group -->
         <div class="setting-item full-width-setting">
           <label class="setting-label">
-            Параметры экспорта .XML файла
-            <span class="tooltip" title="Выберите, какие именно данные будут включены в сгенерированный файл для Rekordbox">ⓘ</span>
+            <span data-i18n="xmlExportLabel">.XML Export Options</span>
+            <span class="tooltip" data-i18n-title="xmlExportTooltip" title="Choose which data to include in the generated Rekordbox XML file">ⓘ</span>
           </label>
           <div class="export-options-grid">
-            <label class="export-checkbox-card" title="Экспортировать теги TEMPO и разметку тактовой сетки">
+            <label class="export-checkbox-card" data-i18n-title="exportBeatgridTitleAttr" title="Export TEMPO tags and beatgrid bar markers">
               <input type="checkbox" id="chkExportBeatgrid" checked>
               <div class="checkbox-indicator"></div>
               <div class="checkbox-text">
-                <span class="checkbox-title">Сетка трека (Beatgrid)</span>
-                <span class="checkbox-desc">Теги &lt;TEMPO&gt; и доли такта</span>
+                <span class="checkbox-title" data-i18n="exportBeatgridTitle">Track Beatgrid</span>
+                <span class="checkbox-desc" data-i18n="exportBeatgridDesc">&lt;TEMPO&gt; tags and beat positions</span>
               </div>
             </label>
 
-            <label class="export-checkbox-card" title="Экспортировать значение BPM в метаданных трека">
+            <label class="export-checkbox-card" data-i18n-title="exportBpmTitleAttr" title="Export BPM value in track metadata">
               <input type="checkbox" id="chkExportBpm" checked>
               <div class="checkbox-indicator"></div>
               <div class="checkbox-text">
-                <span class="checkbox-title">Темп трека (BPM)</span>
-                <span class="checkbox-desc">Атрибут AverageBpm трека</span>
+                <span class="checkbox-title" data-i18n="exportBpmTitle">Track Tempo (BPM)</span>
+                <span class="checkbox-desc" data-i18n="exportBpmDesc">Track AverageBpm attribute</span>
               </div>
             </label>
 
-            <label class="export-checkbox-card" title="Экспортировать горячие точки A-H (кнопки на пэдах)">
+            <label class="export-checkbox-card" data-i18n-title="exportHotTitleAttr" title="Export A-H Hot Cues (performance pads)">
               <input type="checkbox" id="chkExportHotCues" checked>
               <div class="checkbox-indicator"></div>
               <div class="checkbox-text">
-                <span class="checkbox-title">Hot Cues (Кнопки A-H)</span>
-                <span class="checkbox-desc">Метки быстрого запуска (Num 0..7)</span>
+                <span class="checkbox-title" data-i18n="exportHotTitle">Hot Cues (A-H Pads)</span>
+                <span class="checkbox-desc" data-i18n="exportHotDesc">Instant trigger markers (Num 0..7)</span>
               </div>
             </label>
 
-            <label class="export-checkbox-card" title="Экспортировать точки памяти для обратного отсчета баров">
+            <label class="export-checkbox-card" data-i18n-title="exportMemTitleAttr" title="Export Memory Cues for bar countdown">
               <input type="checkbox" id="chkExportMemoryCues" checked>
               <div class="checkbox-indicator"></div>
               <div class="checkbox-text">
-                <span class="checkbox-title">Memory Cues (Точки памяти)</span>
-                <span class="checkbox-desc">Метки памяти (Num -1)</span>
+                <span class="checkbox-title" data-i18n="exportMemTitle">Memory Cues</span>
+                <span class="checkbox-desc" data-i18n="exportMemDesc">Memory markers (Num -1)</span>
               </div>
             </label>
           </div>
@@ -230,8 +235,8 @@
             <circle cx="18" cy="16" r="3"/>
           </svg>
         </div>
-        <h3 class="drop-title">Перетащите музыкальные треки или Rekordbox .XML сюда</h3>
-        <p class="drop-subtitle">Поддерживаются аудио (MP3, WAV, FLAC, AIFF, M4A, OGG) и готовая сетка из Rekordbox (<strong>.xml</strong>)</p>
+        <h3 class="drop-title" data-i18n="dropZoneTitle">Drag &amp; drop audio tracks or Rekordbox .XML here</h3>
+        <p class="drop-subtitle" data-i18n-html="dropZoneSubtitleHtml">Supports audio (MP3, WAV, FLAC, AIFF, M4A, OGG) and pre-analyzed Rekordbox grids (<strong>.xml</strong>)</p>
         
         <div class="drop-actions">
           <button id="btnBrowseFiles" class="btn btn-primary">
@@ -239,19 +244,19 @@
               <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
               <polyline points="14 2 14 8 20 8"/>
             </svg>
-            Выбрать файлы треков
+            <span data-i18n="btnBrowseFiles">Select Audio Files</span>
           </button>
           <button id="btnBrowseFolder" class="btn btn-secondary">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="icon-sm">
               <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
             </svg>
-            Выбрать папку с музыкой
+            <span data-i18n="btnBrowseFolder">Select Music Folder</span>
           </button>
-          <button id="btnImportXml" class="btn btn-accent" title="Загрузить уже проанализированные треки с готовой сеткой и BPM из Rekordbox XML, чтобы сразу расставить Hot и Memory Cues">
+          <button id="btnImportXml" class="btn btn-accent" data-i18n-title="btnImportXmlTitle" title="Load tracks with pre-analyzed Beatgrid &amp; BPM from Rekordbox XML to place Hot &amp; Memory Cues only">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="icon-sm">
               <polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/>
             </svg>
-            Импорт готовой сетки из Rekordbox XML
+            <span data-i18n="btnImportXml">Import Grid from Rekordbox XML</span>
           </button>
         </div>
 
@@ -263,7 +268,7 @@
     <!-- Analysis Progress -->
     <div id="progressContainer" class="progress-card hidden">
       <div class="progress-header">
-        <span id="progressStatus">Анализ аудио треков (BPM, Beatgrid, расстановка точек)...</span>
+        <span id="progressStatus" data-i18n="progressDefault">Analyzing audio tracks (BPM, Beatgrid, cue placement)...</span>
         <span id="progressPercent">0%</span>
       </div>
       <div class="progress-bar-bg">
@@ -274,10 +279,10 @@
     <!-- Tracks List Section -->
     <section class="tracks-section" id="tracksSection">
       <div class="tracks-header">
-        <h2>Загруженные треки (<span id="tracksCount">0</span>)</h2>
+        <h2><span data-i18n="tracksHeadingPrefix">Loaded Tracks</span> (<span id="tracksCount">0</span>)</h2>
         <div class="tracks-actions">
-          <button id="btnClearAll" class="btn btn-sm btn-danger" style="display:none">
-            Очистить список
+          <button id="btnClearAll" class="btn btn-sm btn-danger" style="display:none" data-i18n="btnClearAll">
+            Clear List
           </button>
         </div>
       </div>
@@ -285,7 +290,7 @@
       <div id="tracksList" class="tracks-list">
         <!-- Track items will be inserted here dynamically -->
         <div class="empty-state" id="emptyState">
-          <p>Треки еще не добавлены. Закиньте аудиофайлы в область выше, чтобы начать анализ.</p>
+          <p data-i18n="emptyState">No tracks added yet. Drop audio files or a Rekordbox XML into the area above to begin.</p>
         </div>
       </div>
     </section>
@@ -296,7 +301,7 @@
     <div class="modal-backdrop"></div>
     <div class="modal-content">
       <div class="modal-header">
-        <h3>Как импортировать точки в Rekordbox</h3>
+        <h3 data-i18n="guideModalTitle">How to Import Cue Points into Rekordbox</h3>
         <button id="btnCloseModal" class="btn-close">&times;</button>
       </div>
       <div class="modal-body">
@@ -304,36 +309,37 @@
           <li>
             <div class="step-num">1</div>
             <div class="step-desc">
-              <strong>Экспортируйте XML:</strong>
-              <p>Нажмите зеленую кнопку <strong>«Экспорт в rekordbox.xml»</strong> в верхнем правом углу CueGrid Pro и сохраните файл на компьютере (например, в Загрузки или в папку с музыкой).</p>
+              <strong data-i18n="guideStep1Title">Export XML:</strong>
+              <p data-i18n-html="guideStep1TextHtml">Click the blue <strong>“Export to rekordbox.xml”</strong> button in the top-right corner of CueGrid Pro and save the file to your computer (e.g., Downloads or your music folder).</p>
             </div>
           </li>
           <li>
             <div class="step-num">2</div>
             <div class="step-desc">
-              <strong>Укажите файл в Rekordbox:</strong>
-              <p>В Rekordbox откройте меню: <strong>Настройки (Preferences / Шестерёнка) &rarr; Вкладка «Дополнительно» (Advanced) &rarr; Вкладка «База данных» (Database) &rarr; Раздел «rekordbox xml»</strong>.</p>
-              <p>Нажмите <strong>«Обзор» (Browse)</strong> и выберите сохраненный файл <code>rekordbox_auto_cues.xml</code>.</p>
+              <strong data-i18n="guideStep2Title">Select the file in Rekordbox:</strong>
+              <p data-i18n-html="guideStep2Text1Html">In Rekordbox, open: <strong>Preferences (Gear icon) &rarr; Advanced &rarr; Database &rarr; rekordbox xml</strong>.</p>
+              <p data-i18n-html="guideStep2Text2Html">Click <strong>Browse</strong> and select the saved file <code>rekordbox_auto_cues.xml</code>.</p>
             </div>
           </li>
           <li>
             <div class="step-num">3</div>
             <div class="step-desc">
-              <strong>Импортируйте точки в коллекцию:</strong>
-              <p>В левой панели Rekordbox найдите пункт <strong>rekordbox xml</strong> (в дереве слева). Раскройте его, нажмите правой кнопкой мыши по плейлисту <strong>«Auto Cues»</strong> (или по нужным трекам) и выберите <strong>«Импортировать в коллекцию» (Import to Collection)</strong>.</p>
-              <div class="guide-tip">
-                💡 <strong>Готово!</strong> Все Hot Cues (A-H) и Memory Cues мгновенно появятся на ваших треках с идеальной тактовой сеткой.
+              <strong data-i18n="guideStep3Title">Import cues into your Collection:</strong>
+              <p data-i18n-html="guideStep3TextHtml">In the left sidebar of Rekordbox, expand <strong>rekordbox xml</strong>, right-click the <strong>“Auto Cues”</strong> playlist (or specific tracks), and choose <strong>“Import to Collection”</strong>.</p>
+              <div class="guide-tip" data-i18n-html="guideTipHtml">
+                💡 <strong>Done!</strong> All Hot Cues (A-H) and Memory Cues will appear immediately on your tracks with an accurate beatgrid.
               </div>
             </div>
           </li>
         </ol>
       </div>
       <div class="modal-footer">
-        <button id="btnCloseModalBtn" class="btn btn-primary">Понятно, закрыть</button>
+        <button id="btnCloseModalBtn" class="btn btn-primary" data-i18n="guideCloseBtn">Got it, Close</button>
       </div>
     </div>
   </div>
 
+  <script src="/static/i18n.js"></script>
   <script src="/static/app.js"></script>
 </body>
 </html>

@@ -66,17 +66,33 @@ const btnCloseModalBtn = document.getElementById('btnCloseModalBtn');
 // -------------------------------------------------------------
 
 document.addEventListener('DOMContentLoaded', () => {
+  setupLanguageSwitcher();
   checkProtocolEnvironment();
   setupEventListeners();
   setupSettingsHandlers();
+  if (typeof setLanguage === 'function') {
+    setLanguage(typeof currentLang !== 'undefined' ? currentLang : 'en');
+  }
 });
+
+function setupLanguageSwitcher() {
+  document.querySelectorAll('.lang-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const lang = btn.getAttribute('data-lang');
+      if (lang && typeof setLanguage === 'function') {
+        setLanguage(lang);
+      }
+    });
+  });
+}
 
 function checkProtocolEnvironment() {
   if (window.location.protocol === 'file:') {
     console.warn('CueGrid Pro: running via file:// protocol.');
     const banner = document.createElement('div');
+    banner.id = 'protocolWarningBanner';
     banner.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:99999;background:#ef4444;color:#fff;padding:12px 18px;text-align:center;font-weight:600;font-size:14px;box-shadow:0 4px 14px rgba(0,0,0,0.5);';
-    banner.innerHTML = '⚠️ CueGrid Pro открыт как локальный файл (file://). Веб-интерфейс не сможет подключиться к аудио-анализатору. Пожалуйста, запустите программу через <strong>Launch_CueGridPro.bat</strong> или ярлык программы!';
+    banner.innerHTML = t('protocolBannerHtml');
     document.body.prepend(banner);
   }
 }
@@ -155,7 +171,7 @@ function setupEventListeners() {
 
   // Clear All Tracks
   btnClearAll.addEventListener('click', () => {
-    if (confirm('Очистить весь список треков?')) {
+    if (confirm(t('confirmClearAll'))) {
       stopActiveAudio();
       state.tracks = [];
       renderTracksList();
@@ -306,13 +322,13 @@ async function openFolderDialog() {
         analyzeLocalPaths(data.files);
         return;
       } else if (data.folder && (!data.files || data.files.length === 0)) {
-        alert('В выбранной папке не найдено подходящих аудиофайлов (MP3, WAV, FLAC, AIFF, M4A, OGG).');
+        alert(t('alertNoAudioInFolder'));
         return;
       }
     }
   } catch (err) {
     console.log('Folder dialog fallback', err);
-    alert('Для выбора папки перетащите ее напрямую в окно программы.');
+    alert(t('alertDragFolderFallback'));
   }
 }
 
@@ -339,7 +355,7 @@ async function openImportXmlDialog() {
 
 async function importLocalXmlPath(xmlPath) {
   const fileName = xmlPath.split(/[/\\]/).pop();
-  showProgress(`Импорт готовой сетки из Rekordbox XML (${fileName}) и расстановка точек...`, 35);
+  showProgress(t('progressImportXml', { name: fileName }), 35);
   try {
     const res = await fetch('/api/import-xml-path', {
       method: 'POST',
@@ -359,13 +375,13 @@ async function importLocalXmlPath(xmlPath) {
       appendTracks(data.tracks);
     }
     if (data.errors && data.errors.length > 0) {
-      alert('Предупреждение при импорте XML:\n• ' + data.errors.join('\n• '));
+      alert(t('alertXmlImportWarn') + data.errors.join('\n• '));
     }
-    showProgress('Готово! Сетка импортирована, точки расставлены.', 100);
+    showProgress(t('progressImportXmlDone'), 100);
     setTimeout(hideProgress, 700);
   } catch (err) {
     hideProgress();
-    alert('Ошибка импорта Rekordbox XML: ' + err.message);
+    alert(t('alertXmlImportErr') + err.message);
   }
 }
 
@@ -374,7 +390,7 @@ async function uploadAndImportXmlFiles(xmlFiles) {
 
   for (let i = 0; i < xmlFiles.length; i++) {
     const file = xmlFiles[i];
-    showProgress(`Импорт готовой сетки из ${file.name} и расстановка Hot/Memory Cues...`, 40);
+    showProgress(t('progressImportXmlUpload', { name: file.name }), 40);
 
     const formData = new FormData();
     formData.append('file', file);
@@ -395,13 +411,13 @@ async function uploadAndImportXmlFiles(xmlFiles) {
         appendTracks(data.tracks);
       }
       if (data.errors && data.errors.length > 0) {
-        alert('Предупреждение при импорте XML:\n• ' + data.errors.join('\n• '));
+        alert(t('alertXmlImportWarn') + data.errors.join('\n• '));
       }
     } catch (err) {
-      alert(`Ошибка импорта ${file.name}: ` + err.message);
+      alert(`${t('alertXmlImportErr')}${file.name}: ` + err.message);
     }
   }
-  showProgress('Готово!', 100);
+  showProgress(t('progressDone'), 100);
   setTimeout(hideProgress, 700);
 }
 
@@ -416,7 +432,7 @@ async function handleSelectedFilesOrXml(files) {
     await uploadAndAnalyzeFiles(audioFiles);
   }
   if (xmlFiles.length === 0 && audioFiles.length === 0) {
-    alert('Пожалуйста, выберите аудиофайлы (MP3, WAV, FLAC, AIFF, M4A, OGG) или файл Rekordbox (.xml).');
+    alert(t('alertSelectAudioOrXml'));
   }
 }
 
@@ -431,7 +447,7 @@ async function handleFileDrop(e) {
 async function uploadAndAnalyzeFiles(files) {
   const audioFiles = files.filter(f => /\.(mp3|wav|flac|aiff|aif|m4a|ogg)$/i.test(f.name));
   if (audioFiles.length === 0) {
-    alert('Пожалуйста, выберите аудиофайлы (MP3, WAV, FLAC, AIFF, M4A, OGG).');
+    alert(t('alertSelectAudioOnly'));
     return;
   }
 
@@ -442,7 +458,7 @@ async function uploadAndAnalyzeFiles(files) {
   for (let i = 0; i < total; i++) {
     const file = audioFiles[i];
     const percent = Math.max(5, Math.round((i / total) * 100));
-    showProgress(`Анализ трека (${i + 1} из ${total}): ${file.name}...`, percent);
+    showProgress(t('progressAnalyzingTrack', { current: i + 1, total, name: file.name }), percent);
 
     const formData = new FormData();
     formData.append('files', file);
@@ -463,7 +479,7 @@ async function uploadAndAnalyzeFiles(files) {
       });
 
       if (!res.ok) {
-        let errMsg = `Ошибка сервера (HTTP ${res.status})`;
+        let errMsg = t('errServerHttp', { status: res.status });
         try {
           const errData = await res.json();
           if (errData.detail) errMsg = errData.detail;
@@ -481,24 +497,24 @@ async function uploadAndAnalyzeFiles(files) {
         errors.push(...data.errors);
       }
     } catch (err) {
-      console.error('Ошибка анализа трека:', file.name, err);
+      console.error('Track analysis error:', file.name, err);
       if (err.message && (err.message.includes('fetch') || err.message.includes('NetworkError') || err.message.includes('Failed'))) {
         hideProgress();
-        alert('Ошибка подключения к серверу CueGrid Pro (Failed to fetch).\n\nСервер программы не отвечает. Убедитесь, что приложение CueGrid Pro запущено через Launch_CueGridPro.bat или ярлык программы на рабочем столе.');
+        alert(t('alertConnectionFailed'));
         return;
       }
       errors.push(`${file.name}: ${err.message}`);
     }
   }
 
-  showProgress('Готово!', 100);
+  showProgress(t('progressDone'), 100);
   setTimeout(hideProgress, 700);
 
   if (errors.length > 0) {
     if (successCount === 0) {
-      alert('Не удалось проанализировать выбранные файлы:\n• ' + errors.join('\n• '));
+      alert(t('alertAnalyzeFailed') + errors.join('\n• '));
     } else {
-      console.warn('Некоторые треки не были проанализированы:', errors);
+      console.warn('Some tracks could not be analyzed:', errors);
     }
   }
 }
@@ -515,7 +531,7 @@ async function analyzeLocalPaths(filePaths) {
     const chunk = filePaths.slice(i, i + chunkSize);
     const percent = Math.max(5, Math.round((i / total) * 100));
     const currentName = chunk[0].split(/[/\\]/).pop();
-    showProgress(`Анализ локальных треков (${i + 1} из ${total}): ${currentName}...`, percent);
+    showProgress(t('progressAnalyzingLocal', { current: i + 1, total, name: currentName }), percent);
 
     try {
       const res = await fetch('/api/analyze-path', {
@@ -554,24 +570,24 @@ async function analyzeLocalPaths(filePaths) {
         errors.push(...data.errors);
       }
     } catch (err) {
-      console.error('Ошибка анализа локальных путей:', err);
+      console.error('Local path analysis error:', err);
       if (err.message && (err.message.includes('fetch') || err.message.includes('NetworkError') || err.message.includes('Failed'))) {
         hideProgress();
-        alert('Ошибка подключения к серверу CueGrid Pro (Failed to fetch).\n\nСервер программы не отвечает. Убедитесь, что приложение CueGrid Pro запущено через Launch_CueGridPro.bat.');
+        alert(t('alertConnectionFailed'));
         return;
       }
-      errors.push(`Ошибка: ${err.message}`);
+      errors.push(`${err.message}`);
     }
   }
 
-  showProgress('Готово!', 100);
+  showProgress(t('progressDone'), 100);
   setTimeout(hideProgress, 700);
 
   if (errors.length > 0) {
     if (successCount === 0) {
-      alert('Ошибка анализа:\n• ' + errors.join('\n• '));
+      alert(t('alertAnalyzeError') + errors.join('\n• '));
     } else {
-      console.warn('Предупреждения анализа:', errors);
+      console.warn('Analysis warnings:', errors);
     }
   }
 }
@@ -624,7 +640,7 @@ async function recalculateAllTracks() {
 async function reanalyzeAllLoadedTracks() {
   if (state.tracks.length === 0) return;
   const total = state.tracks.length;
-  const modeLabel = state.dropAnchorMode ? 'Глубокий анализ от Первого Дропа' : 'Стандартный быстрый анализ';
+  const modeLabel = state.dropAnchorMode ? t('modeLabelDrop') : t('modeLabelFast');
 
   for (let i = 0; i < total; i++) {
     const track = state.tracks[i];
@@ -634,7 +650,7 @@ async function reanalyzeAllLoadedTracks() {
       continue;
     }
     const percent = Math.max(5, Math.round((i / total) * 100));
-    showProgress(`${modeLabel} (${i + 1} из ${total}): ${track.title || track.file_name}...`, percent);
+    showProgress(t('progressReanalyzing', { mode: modeLabel, current: i + 1, total, name: track.title || track.file_name }), percent);
 
     try {
       const res = await fetch('/api/reanalyze-track', {
@@ -665,11 +681,11 @@ async function reanalyzeAllLoadedTracks() {
         }
       }
     } catch (err) {
-      console.error('Ошибка переанализа трека:', err);
+      console.error('Track reanalysis error:', err);
     }
   }
 
-  showProgress('Готово!', 100);
+  showProgress(t('progressDone'), 100);
   setTimeout(hideProgress, 600);
   renderTracksList();
 }
@@ -714,7 +730,7 @@ function renderTracksList() {
   if (state.tracks.length === 0) {
     tracksList.innerHTML = `
       <div class="empty-state" id="emptyState">
-        <p>Треки еще не добавлены. Закиньте аудиофайлы в область выше, чтобы начать анализ.</p>
+        <p>${escapeHtml(t('emptyState'))}</p>
       </div>
     `;
     return;
@@ -740,11 +756,11 @@ function createTrackCard(track) {
   };
 
   const dropBadgeHtml = (track.drop_anchor_mode && track.drop_time !== null && track.drop_time !== undefined)
-    ? `<span class="badge-drop" onclick="seekTrackPosition('${track.id}', ${track.drop_time})" title="Нажмите, чтобы перейти к обнаруженному Первому Дропу (${formatMinSec(track.drop_time)})">🔥 Дроп: ${formatMinSec(track.drop_time)} (${track.drop_time.toFixed(2)}с)</span>`
+    ? `<span class="badge-drop" onclick="seekTrackPosition('${track.id}', ${track.drop_time})" title="${escapeHtml(t('badgeDropTitle', { time: formatMinSec(track.drop_time) }))}">${escapeHtml(t('badgeDropLabel', { time: formatMinSec(track.drop_time), sec: track.drop_time.toFixed(2) }))}</span>`
     : '';
 
   const rbGridBadgeHtml = track.from_rekordbox_xml
-    ? `<span class="badge-rb-grid" title="Сетка (Beatgrid) и BPM загружены из готового Rekordbox XML — расставлены только Hot и Memory Cues">✓ Сетка Rekordbox XML</span>`
+    ? `<span class="badge-rb-grid" title="${escapeHtml(t('badgeRbGridTitle'))}">${escapeHtml(t('badgeRbGridLabel'))}</span>`
     : '';
 
   card.innerHTML = `
@@ -761,7 +777,7 @@ function createTrackCard(track) {
           ${dropBadgeHtml}
         </div>
       </div>
-      <button class="track-btn-remove" title="Удалить трек" onclick="removeTrack('${track.id}')">
+      <button class="track-btn-remove" title="${escapeHtml(t('btnRemoveTrackTitle'))}" onclick="removeTrack('${track.id}')">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="icon-sm">
           <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
         </svg>
@@ -786,8 +802,8 @@ function createTrackCard(track) {
           </div>
         </div>
         <div class="track-meta">
-          <span style="color: var(--accent-cyan)">Точек: <strong>${track.cue_points ? track.cue_points.length : 0}</strong></span>
-          <span>Шаг: <strong>${state.currentInterval} бар.</strong></span>
+          <span style="color: var(--accent-cyan)">${escapeHtml(t('trackCuesCount'))} <strong>${track.cue_points ? track.cue_points.length : 0}</strong></span>
+          <span>${escapeHtml(t('trackStepLabel'))} <strong>${state.currentInterval} ${escapeHtml(t('trackBarsUnit'))}</strong></span>
         </div>
       </div>
     </div>
@@ -795,34 +811,34 @@ function createTrackCard(track) {
     <!-- Fine Tuning Parameters -->
     <div class="track-fine-tune">
       <div class="fine-tune-field">
-        <label class="fine-tune-label">Темп (BPM)</label>
+        <label class="fine-tune-label">${escapeHtml(t('trackBpmLabel'))}</label>
         <div class="input-group">
           <input type="number" step="0.01" class="input-num" value="${track.bpm}" 
                  onchange="updateTrackBpm('${track.id}', this.value)">
-          <button class="btn-nudge" title="Вдвое меньше" onclick="adjustBpm('${track.id}', 0.5)">/2</button>
-          <button class="btn-nudge" title="Вдвое больше" onclick="adjustBpm('${track.id}', 2.0)">x2</button>
+          <button class="btn-nudge" title="${escapeHtml(t('btnHalfBpmTitle'))}" onclick="adjustBpm('${track.id}', 0.5)">/2</button>
+          <button class="btn-nudge" title="${escapeHtml(t('btnDoubleBpmTitle'))}" onclick="adjustBpm('${track.id}', 2.0)">x2</button>
         </div>
       </div>
 
       <div class="fine-tune-field">
-        <label class="fine-tune-label">Смещение 1-го такта / доли</label>
+        <label class="fine-tune-label">${escapeHtml(t('trackOffsetLabel'))}</label>
         <div class="input-group">
           <input type="number" step="1" class="input-num" style="width: 68px;" value="${Math.round(track.first_beat_offset * 1000)}" 
-                 onchange="updateTrackOffset('${track.id}', this.value / 1000)" title="Смещение 1-й доли в миллисекундах">
-          <button class="btn-nudge" title="Сдвинуть сетку на 1 четверть (долю) назад" onclick="nudgeBeats('${track.id}', -1)">◀ -1 уд.</button>
-          <button class="btn-nudge" title="Сдвинуть сетку на 1 четверть (долю) вперед" onclick="nudgeBeats('${track.id}', +1)">+1 уд. ▶</button>
-          <button class="btn-nudge" title="Сдвинуть сетку на 0.5 доли назад" onclick="nudgeBeats('${track.id}', -0.5)">-½</button>
-          <button class="btn-nudge" title="Сдвинуть сетку на 0.5 доли вперед" onclick="nudgeBeats('${track.id}', +0.5)">+½</button>
-          <button class="btn-nudge" title="Сбросить смещение на 0.0с (начало трека)" onclick="updateTrackOffset('${track.id}', 0)">0.0с</button>
-          <button class="btn-nudge" title="Тонкая подстройка -10 мс" onclick="nudgeOffset('${track.id}', -0.010)">-10ms</button>
-          <button class="btn-nudge" title="Тонкая подстройка +10 мс" onclick="nudgeOffset('${track.id}', +0.010)">+10ms</button>
+                 onchange="updateTrackOffset('${track.id}', this.value / 1000)" title="${escapeHtml(t('inputOffsetTitle'))}">
+          <button class="btn-nudge" title="${escapeHtml(t('btnNudgeBeatBackTitle'))}" onclick="nudgeBeats('${track.id}', -1)">${escapeHtml(t('btnNudgeBeatBack'))}</button>
+          <button class="btn-nudge" title="${escapeHtml(t('btnNudgeBeatFwdTitle'))}" onclick="nudgeBeats('${track.id}', +1)">${escapeHtml(t('btnNudgeBeatFwd'))}</button>
+          <button class="btn-nudge" title="${escapeHtml(t('btnNudgeHalfBackTitle'))}" onclick="nudgeBeats('${track.id}', -0.5)">-½</button>
+          <button class="btn-nudge" title="${escapeHtml(t('btnNudgeHalfFwdTitle'))}" onclick="nudgeBeats('${track.id}', +0.5)">+½</button>
+          <button class="btn-nudge" title="${escapeHtml(t('btnResetOffsetTitle'))}" onclick="updateTrackOffset('${track.id}', 0)">${escapeHtml(t('btnResetOffset'))}</button>
+          <button class="btn-nudge" title="${escapeHtml(t('btnNudgeMsBackTitle'))}" onclick="nudgeOffset('${track.id}', -0.010)">-10ms</button>
+          <button class="btn-nudge" title="${escapeHtml(t('btnNudgeMsFwdTitle'))}" onclick="nudgeOffset('${track.id}', +0.010)">+10ms</button>
         </div>
       </div>
     </div>
 
     <!-- Cue Points Chips List -->
     <div class="cue-chips-container">
-      <div class="cue-chips-title">Расставленные точки (нажмите на точку для перехода):</div>
+      <div class="cue-chips-title">${escapeHtml(t('cueChipsTitle'))}</div>
       <div class="cue-chips-list">
         ${renderCueChips(track)}
       </div>
@@ -846,7 +862,7 @@ function createTrackCard(track) {
 
 function renderCueChips(track) {
   if (!track.cue_points || track.cue_points.length === 0) {
-    return `<span style="font-size:0.75rem; color:var(--text-dim)">Нет точек</span>`;
+    return `<span style="font-size:0.75rem; color:var(--text-dim)">${escapeHtml(t('noCues'))}</span>`;
   }
 
   return track.cue_points.map(cue => {
@@ -859,7 +875,7 @@ function renderCueChips(track) {
       badges += `<span class="cue-chip-mem" style="font-size:0.7rem; color:var(--accent-orange); margin-right:4px;">[Mem]</span>`;
     }
     return `
-      <div class="cue-chip" onclick="seekTrackPosition('${track.id}', ${cue.timestamp})" title="Перейти к ${cue.time_formatted}">
+      <div class="cue-chip" onclick="seekTrackPosition('${track.id}', ${cue.timestamp})" title="${escapeHtml(t('cueJumpTitle', { time: cue.time_formatted }))}">
         <span class="cue-color-dot" style="background: ${rgb}; box-shadow: 0 0 6px ${rgb}"></span>
         ${badges}
         <span class="cue-chip-name">${escapeHtml(cue.name)}</span>
@@ -1162,12 +1178,12 @@ function removeTrack(trackId) {
 
 async function handleExportXml() {
   if (state.tracks.length === 0) {
-    alert('Сначала добавьте хотя бы один трек.');
+    alert(t('alertExportNoTracks'));
     return;
   }
 
   if (!state.exportBeatgrid && !state.exportBpm && !state.exportHotCues && !state.exportMemoryCues) {
-    alert('Пожалуйста, выберите хотя бы один параметр для экспорта в XML (сетка, BPM, Hot Cues или Memory Cues).');
+    alert(t('alertExportNoOptions'));
     return;
   }
 
@@ -1203,7 +1219,7 @@ async function handleExportXml() {
     // Open Guide modal to remind user how to import
     guideModal.classList.remove('hidden');
   } catch (err) {
-    alert('Ошибка при экспорте XML: ' + err.message);
+    alert(t('alertExportError') + err.message);
   }
 }
 
