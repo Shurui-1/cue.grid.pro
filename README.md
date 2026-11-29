@@ -5,9 +5,9 @@
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.110+-009688.svg)](https://fastapi.tiangolo.com)
 [![Rekordbox](https://img.shields.io/badge/Rekordbox-5%20%7C%206%20%7C%207-black.svg)](https://rekordbox.com/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![Platform Windows](https://img.shields.io/badge/platform-Windows-blue.svg)](https://microsoft.com)
+[![Platform Windows & macOS](https://img.shields.io/badge/platform-Windows%20%7C%20macOS-blue.svg)](https://github.com/Shurui-1/cue.grid.pro)
 
-**CueGrid Pro** — мощное и простое десктопное приложение для диджеев, позволяющее автоматически анализировать музыкальные треки, определять темп (BPM), сетку тактов (Beatgrid), находить первый сильный бит (Downbeat) и расставлять точки **Hot Cues** (A-H) и **Memory Cues** по заданной тактовой сетке (каждые 8, 16, 32, 64 бара) с экспортом в **Pioneer Rekordbox XML**.
+**CueGrid Pro** — мощное и простое десктопное приложение для диджеев (для **Windows** и **macOS**, интерфейс на **EN / DE / RU**), позволяющее автоматически анализировать музыкальные треки, определять темп (BPM), сетку тактов (Beatgrid), находить первый сильный бит (Downbeat) и расставлять точки **Hot Cues** (A-H) и **Memory Cues** по заданной тактовой сетке (каждые 8, 16, 32, 64 бара) с экспортом в **Pioneer Rekordbox XML**.
 
 ---
 
@@ -42,62 +42,66 @@
 
 ## 📁 Структура проекта
 
+Репозиторий разделён на две независимые папки под каждую операционную систему:
+
 ```text
-rekordbox-auto-cues/
-├── CueGrid Pro.lnk            # Ярлык быстрого запуска программы в отдельном окне
+cue.grid.pro/
+├── WIN/                       # Независимая версия для Windows
+│   ├── backend/               # FastAPI, Librosa/SciPy анализатор, Rekordbox XML
+│   ├── frontend/              # Веб-интерфейс (EN/DE/RU), плеер Waveform
+│   ├── build/                 # Скрипты PyInstaller (.exe) и тесты
+│   ├── start.py               # Точка входа Windows
+│   ├── start.bat              # Консольный лаунчер с выводом логов
+│   ├── Launch_CueGridPro.vbs  # Тихий запуск без черного окна консоли
+│   ├── Launch_CueGridPro.bat  # BAT-лаунчер
+│   ├── setup_shortcut.bat     # Скрипт создания ярлыка Windows
+│   └── requirements.txt       # Зависимости Python
+├── MacOS/                     # Независимая версия для macOS (Apple Silicon & Intel)
+│   ├── backend/               # FastAPI (нативные Finder-диалоги через osascript)
+│   ├── frontend/              # Веб-интерфейс (EN/DE/RU), плеер Waveform
+│   ├── build/                 # Скрипты PyInstaller (.app) и тесты
+│   ├── start.py               # Точка входа macOS (Chrome/Edge/Brave --app или Safari)
+│   ├── Launch_CueGridPro.command # Запуск двойным кликом в Finder
+│   ├── start_mac.sh           # Запуск из терминала macOS
+│   ├── README.md              # Инструкция для macOS
+│   └── requirements.txt       # Зависимости Python
 ├── LICENSE                    # Лицензия MIT
 ├── README.md                  # Документация проекта
-├── .gitignore                 # Исключения Git (секреты, окружение, кэш)
-├── .gitattributes             # Настройки окончаний строк (CRLF/LF)
-├── .env.example               # Пример конфигурации окружения
-└── CueGridPro/                # Папка со всеми компонентами программы
-    ├── backend/               # Сервер FastAPI, модуль анализа Librosa, генератор XML
-    │   ├── server.py
-    │   ├── analyzer.py
-    │   └── rekordbox_xml.py
-    ├── frontend/              # Веб-интерфейс, дизайн-система, плеер
-    │   ├── index.html
-    │   ├── style.css
-    │   ├── app.js
-    │   └── assets/            # Иконки и графические ресурсы
-    ├── build/                 # Скрипты PyInstaller и тесты
-    │   ├── build.bat
-    │   ├── build_exe.py
-    │   └── test_workflow.py
-    ├── start.py               # Точка входа приложения
-    ├── start.bat              # Консольный лаунчер с выводом логов
-    ├── Launch_CueGridPro.vbs  # Бесшумный запуск без черного окна консоли
-    ├── Launch_CueGridPro.bat  # BAT-лаунчер
-    ├── setup_shortcut.bat     # Скрипт создания ярлыка на любой машине
-    └── requirements.txt       # Зависимости Python
+├── .gitignore                 # Исключения Git
+└── .gitattributes             # Настройки окончаний строк (CRLF для .bat, LF для .sh/.command)
 ```
 
 ---
 
 ## 🚀 Установка и запуск
 
-### Вариант 1: Быстрый запуск из исходного кода
-
-1. **Клонируйте репозиторий**:
+### Windows (`WIN/`)
+1. Клонируйте репозиторий:
    ```bash
    git clone https://github.com/Shurui-1/cue.grid.pro.git
-   cd cue.grid.pro
+   cd cue.grid.pro/WIN
    ```
-
-2. **Создайте и активируйте виртуальное окружение** (рекомендуется):
+2. Создайте окружение и установите зависимости (или просто запустите `start.bat`):
    ```bash
-   python -m venv CueGridPro/.venv
-   CueGridPro\.venv\Scripts\activate
+   python -m venv .venv
+   .venv\Scripts\activate
+   pip install -r requirements.txt
+   python start.py
    ```
+   Также можно запустить `setup_shortcut.bat` для создания ярлыка `CueGrid Pro.lnk`.
 
-3. **Установите зависимости**:
+### macOS (`MacOS/`)
+1. Клонируйте репозиторий и перейдите в папку `MacOS`:
    ```bash
-   pip install -r CueGridPro/requirements.txt
+   git clone https://github.com/Shurui-1/cue.grid.pro.git
+   cd cue.grid.pro/MacOS
    ```
-
-4. **Запустите программу**:
-   - Дважды кликните по `CueGridPro/start.bat` (или выполните команду `python CueGridPro/start.py`).
-   - Или запустите `CueGridPro/setup_shortcut.bat`, чтобы создать удобный ярлык `CueGrid Pro.lnk` в основной папке.
+2. Запустите программу двойным кликом по **`Launch_CueGridPro.command`** в Finder (или выполните `./start_mac.sh` в терминале):
+   ```bash
+   chmod +x Launch_CueGridPro.command start_mac.sh
+   ./Launch_CueGridPro.command
+   ```
+   При первом запуске скрипт автоматически создаст `.venv`, установит зависимости и откроет CueGrid Pro. Подробнее см. в [`MacOS/README.md`](MacOS/README.md).
 
 ---
 
