@@ -8,7 +8,6 @@ from typing import List, Optional
 from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Query
 from fastapi.responses import HTMLResponse, FileResponse, Response, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
 try:
@@ -24,13 +23,8 @@ except (ImportError, ModuleNotFoundError, ValueError):
 
 app = FastAPI(title="Rekordbox Auto Cue Generator", version="1.0.0")
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+# No CORS middleware: the UI is served from this same origin. Allowing "*" let any
+# website open in the browser read and write local files through the API.
 
 def get_bundle_dir():
     if getattr(sys, 'frozen', False) and hasattr(sys, '_MEIPASS'):
