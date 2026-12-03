@@ -18,6 +18,7 @@ env.bak/
 venv.bak/
 CueGridPro/.venv/
 WIN/.venv/
+WIN/CueGridPro/.venv/
 MacOS/.venv/
 
 # PyInstaller & Build Outputs (CRITICAL: Do NOT commit compiled binaries)
@@ -26,16 +27,20 @@ build/bdist.*/
 build/lib.*/
 CueGridPro/build/CueGridPro/
 WIN/build/CueGridPro/
+WIN/CueGridPro/build/CueGridPro/
 MacOS/build/CueGridPro/
 !CueGridPro/build/*.py
 !CueGridPro/build/*.bat
 !WIN/build/*.py
 !WIN/build/*.bat
+!WIN/CueGridPro/build/*.py
+!WIN/CueGridPro/build/*.bat
 !MacOS/build/*.py
 !MacOS/build/*.sh
 dist/
 CueGridPro/dist/
 WIN/dist/
+WIN/CueGridPro/dist/
 MacOS/dist/
 *.app/
 *.spec

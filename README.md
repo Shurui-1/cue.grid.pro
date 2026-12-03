@@ -50,15 +50,17 @@ The repository is organized into two independent folders for each operating syst
 ```text
 cue.grid.pro/
 ├── WIN/                          # Independent Windows version
-│   ├── backend/                  # FastAPI, Librosa/SciPy analyzer, Rekordbox XML
-│   ├── frontend/                 # Web UI (EN/DE/RU), Waveform player
-│   ├── build/                    # PyInstaller (.exe) build scripts & tests
-│   ├── start.py                  # Windows entry point
-│   ├── start.bat                 # Console launcher with logs
-│   ├── Launch_CueGridPro.vbs     # Silent launcher (no console window)
-│   ├── Launch_CueGridPro.bat     # BAT launcher
-│   ├── setup_shortcut.bat        # Creates a Windows shortcut
-│   └── requirements.txt          # Python dependencies
+│   ├── CueGrid Pro.vbs           # One-click app launcher (auto-setup on first run)
+│   └── CueGridPro/               # All source code, assets, and build scripts
+│       ├── backend/              # FastAPI, Librosa/SciPy analyzer, Rekordbox XML
+│       ├── frontend/             # Web UI (EN/DE/RU), Waveform player
+│       ├── build/                # PyInstaller (.exe) build scripts & tests
+│       ├── start.py              # Windows entry point
+│       ├── start.bat             # Setup & console launcher with logs
+│       ├── Launch_CueGridPro.vbs # Silent launcher
+│       ├── Launch_CueGridPro.bat # BAT launcher
+│       ├── setup_shortcut.bat    # Creates "CueGrid Pro" icon shortcut in WIN/
+│       └── requirements.txt      # Python dependencies
 ├── MacOS/                        # Independent macOS version (Apple Silicon & Intel)
 │   ├── backend/                  # FastAPI (native macOS Finder dialogs via osascript)
 │   ├── frontend/                 # Web UI (EN/DE/RU), Waveform player
@@ -71,38 +73,55 @@ cue.grid.pro/
 ├── LICENSE                       # MIT License
 ├── README.md                     # Project documentation (EN / RU)
 ├── .gitignore                    # Git ignore rules
-└── .gitattributes                # Line ending rules (CRLF for .bat, LF for .sh/.command)
+└── .gitattributes                # Line ending rules (CRLF for .bat/.vbs, LF for .sh/.command)
 ```
 
-### 🚀 Installation & Quick Start
+### ⬇️ Download & Installation
 
-#### Windows (`WIN/`)
-1. Clone the repository:
-   ```bash
-   git clone https://github.com/Shurui-1/cue.grid.pro.git
-   cd cue.grid.pro/WIN
-   ```
-2. Create a virtual environment and install dependencies (or simply run `start.bat`):
-   ```bash
-   python -m venv .venv
-   .venv\Scripts\activate
-   pip install -r requirements.txt
-   python start.py
-   ```
-   You can also run `setup_shortcut.bat` to create a `CueGrid Pro.lnk` shortcut.
+Choose the guide for your operating system:
 
-#### macOS (`MacOS/`)
-1. Clone the repository and open the `MacOS` folder:
-   ```bash
-   git clone https://github.com/Shurui-1/cue.grid.pro.git
-   cd cue.grid.pro/MacOS
-   ```
-2. Double-click **`Launch_CueGridPro.command`** in Finder (or run `./start_mac.sh` in Terminal):
-   ```bash
-   chmod +x Launch_CueGridPro.command start_mac.sh
-   ./Launch_CueGridPro.command
-   ```
-   On first run, the script automatically creates `.venv`, installs dependencies, and launches CueGrid Pro. See [`MacOS/README.md`](MacOS/README.md) for details.
+#### 🪟 Method 1: Windows (`WIN/`)
+
+**Prerequisites:** Install **Python 3.10+** from [python.org/downloads](https://www.python.org/downloads/) *(be sure to check **"Add Python to PATH"** during installation)*.
+
+1. **Download the application** (choose either option):
+   - **Option A — Direct ZIP Download (no Git required):**
+     - Click the green **`<> Code`** button at the top of this page &rarr; **Download ZIP** (or use the [direct ZIP link](https://github.com/Shurui-1/cue.grid.pro/archive/refs/heads/main.zip)).
+     - Extract the ZIP archive anywhere on your computer and open the **`WIN`** folder.
+   - **Option B — Clone with Git:**
+     ```bash
+     git clone https://github.com/Shurui-1/cue.grid.pro.git
+     cd cue.grid.pro/WIN
+     ```
+2. **Install & Launch (One Click):**
+   - Double-click **`CueGrid Pro.vbs`** inside the `WIN` folder.
+   - On the **first run**, it automatically creates an isolated Python virtual environment (`.venv`), installs all required libraries, generates a **`CueGrid Pro`** shortcut with the app icon right inside `WIN/`, and opens the app.
+   - On **every next launch**, double-clicking `CueGrid Pro` (or `CueGrid Pro.vbs`) opens the app immediately without any black console window.
+
+---
+
+#### 🍎 Method 2: macOS (`MacOS/`) — Apple Silicon & Intel
+
+**Prerequisites:** Install **Python 3.10+** from [python.org/downloads](https://www.python.org/downloads/) or via Homebrew (`brew install python`). *(Optional: run `brew install ffmpeg` if you work with `.m4a` files.)*
+
+1. **Download the application** (choose either option):
+   - **Option A — Direct ZIP Download (no Git required):**
+     - Click the green **`<> Code`** button at the top of this page &rarr; **Download ZIP** (or use the [direct ZIP link](https://github.com/Shurui-1/cue.grid.pro/archive/refs/heads/main.zip)).
+     - Extract the archive and open the **`MacOS`** folder.
+     - Open **Terminal** in the `MacOS` folder once and make the launcher executable:
+       ```bash
+       chmod +x Launch_CueGridPro.command start_mac.sh
+       ```
+   - **Option B — Clone with Git (Terminal):**
+     ```bash
+     git clone https://github.com/Shurui-1/cue.grid.pro.git
+     cd cue.grid.pro/MacOS
+     chmod +x Launch_CueGridPro.command start_mac.sh
+     ```
+2. **Install & Launch:**
+   - Double-click **`Launch_CueGridPro.command`** in Finder (or run `./Launch_CueGridPro.command` in Terminal).
+   - *Note:* If macOS Gatekeeper shows a security prompt on first launch, right-click `Launch_CueGridPro.command` &rarr; **Open**.
+   - On the **first run**, it automatically creates `.venv`, installs all Python dependencies, and launches CueGrid Pro in its own window (Chrome/Edge/Brave or Safari). See [`MacOS/README.md`](MacOS/README.md) for optional `.app` bundle building.
 
 ### 📖 How to Import into Pioneer Rekordbox
 
@@ -166,15 +185,17 @@ This project is distributed under the [MIT License](LICENSE).
 ```text
 cue.grid.pro/
 ├── WIN/                       # Независимая версия для Windows
-│   ├── backend/               # FastAPI, Librosa/SciPy анализатор, Rekordbox XML
-│   ├── frontend/              # Веб-интерфейс (EN/DE/RU), плеер Waveform
-│   ├── build/                 # Скрипты PyInstaller (.exe) и тесты
-│   ├── start.py               # Точка входа Windows
-│   ├── start.bat              # Консольный лаунчер с выводом логов
-│   ├── Launch_CueGridPro.vbs  # Тихий запуск без черного окна консоли
-│   ├── Launch_CueGridPro.bat  # BAT-лаунчер
-│   ├── setup_shortcut.bat     # Скрипт создания ярлыка Windows
-│   └── requirements.txt       # Зависимости Python
+│   ├── CueGrid Pro.vbs        # Ссылка-лаунчер для запуска приложения в 1 клик
+│   └── CueGridPro/            # Папка со всем кодом, ресурсами и скриптами
+│       ├── backend/           # FastAPI, Librosa/SciPy анализатор, Rekordbox XML
+│       ├── frontend/          # Веб-интерфейс (EN/DE/RU), плеер Waveform
+│       ├── build/             # Скрипты PyInstaller (.exe) и тесты
+│       ├── start.py           # Точка входа Windows
+│       ├── start.bat          # Первичная установка и консольный запуск
+│       ├── Launch_CueGridPro.vbs # Тихий запуск без окна консоли
+│       ├── Launch_CueGridPro.bat # BAT-лаунчер
+│       ├── setup_shortcut.bat # Создаёт ярлык «CueGrid Pro» с иконкой в WIN/
+│       └── requirements.txt   # Зависимости Python
 ├── MacOS/                     # Независимая версия для macOS (Apple Silicon & Intel)
 │   ├── backend/               # FastAPI (нативные Finder-диалоги через osascript)
 │   ├── frontend/              # Веб-интерфейс (EN/DE/RU), плеер Waveform
@@ -187,38 +208,55 @@ cue.grid.pro/
 ├── LICENSE                    # Лицензия MIT
 ├── README.md                  # Документация проекта (EN / RU)
 ├── .gitignore                 # Исключения Git
-└── .gitattributes             # Настройки окончаний строк (CRLF для .bat, LF для .sh/.command)
+└── .gitattributes             # Настройки окончаний строк (CRLF для .bat/.vbs, LF для .sh/.command)
 ```
 
-### 🚀 Установка и запуск
+### ⬇️ Скачивание и установка
 
-#### Windows (`WIN/`)
-1. Клонируйте репозиторий:
-   ```bash
-   git clone https://github.com/Shurui-1/cue.grid.pro.git
-   cd cue.grid.pro/WIN
-   ```
-2. Создайте окружение и установите зависимости (или просто запустите `start.bat`):
-   ```bash
-   python -m venv .venv
-   .venv\Scripts\activate
-   pip install -r requirements.txt
-   python start.py
-   ```
-   Также можно запустить `setup_shortcut.bat` для создания ярлыка `CueGrid Pro.lnk`.
+Выберите способ для вашей операционной системы:
 
-#### macOS (`MacOS/`)
-1. Клонируйте репозиторий и перейдите в папку `MacOS`:
-   ```bash
-   git clone https://github.com/Shurui-1/cue.grid.pro.git
-   cd cue.grid.pro/MacOS
-   ```
-2. Запустите программу двойным кликом по **`Launch_CueGridPro.command`** в Finder (или выполните `./start_mac.sh` в терминале):
-   ```bash
-   chmod +x Launch_CueGridPro.command start_mac.sh
-   ./Launch_CueGridPro.command
-   ```
-   При первом запуске скрипт автоматически создаст `.venv`, установит зависимости и откроет CueGrid Pro. Подробнее см. в [`MacOS/README.md`](MacOS/README.md).
+#### 🪟 Способ 1: Для Windows (`WIN/`)
+
+**Требования:** установите **Python 3.10+** с [python.org/downloads](https://www.python.org/downloads/) *(при установке обязательно поставьте галочку **«Add Python to PATH»**)*.
+
+1. **Скачайте программу** (любым удобным способом):
+   - **Вариант А — Скачать ZIP-архив (без Git, самый простой):**
+     - Нажмите зелёную кнопку **`<> Code`** вверху страницы &rarr; **Download ZIP** (или перейдите по [прямой ссылке на ZIP](https://github.com/Shurui-1/cue.grid.pro/archive/refs/heads/main.zip)).
+     - Распакуйте архив в любую удобную папку и откройте папку **`WIN`**.
+   - **Вариант Б — Через Git:**
+     ```bash
+     git clone https://github.com/Shurui-1/cue.grid.pro.git
+     cd cue.grid.pro/WIN
+     ```
+2. **Установка и запуск (в 1 клик):**
+   - Дважды кликните по файлу **`CueGrid Pro.vbs`** внутри папки `WIN`.
+   - При **первом запуске** программа сама создаст локальное виртуальное окружение `.venv`, установит все нужные библиотеки, создаст красивый ярлык **`CueGrid Pro`** с иконкой прямо в папке `WIN` и откроет приложение.
+   - При **всех следующих запусках** программа будет открываться мгновенно и без чёрных окон консоли.
+
+---
+
+#### 🍎 Способ 2: Для macOS (`MacOS/`) — Apple Silicon и Intel
+
+**Требования:** установите **Python 3.10+** с [python.org/downloads](https://www.python.org/downloads/) или через Homebrew (`brew install python`). *(Опционально: `brew install ffmpeg`, если планируете работать с `.m4a` файлами.)*
+
+1. **Скачайте программу** (любым удобным способом):
+   - **Вариант А — Скачать ZIP-архив (без Git):**
+     - Нажмите зелёную кнопку **`<> Code`** вверху страницы &rarr; **Download ZIP** (или перейдите по [прямой ссылке на ZIP](https://github.com/Shurui-1/cue.grid.pro/archive/refs/heads/main.zip)).
+     - Распакуйте архив и откройте папку **`MacOS`**.
+     - Один раз откройте **Терминал** в папке `MacOS` и выдайте права на запуск:
+       ```bash
+       chmod +x Launch_CueGridPro.command start_mac.sh
+       ```
+   - **Вариант Б — Через Git (в Терминале):**
+     ```bash
+     git clone https://github.com/Shurui-1/cue.grid.pro.git
+     cd cue.grid.pro/MacOS
+     chmod +x Launch_CueGridPro.command start_mac.sh
+     ```
+2. **Установка и запуск:**
+   - Дважды кликните по **`Launch_CueGridPro.command`** в Finder (или выполните `./Launch_CueGridPro.command` в Терминале).
+   - *Примечание:* если macOS покажет предупреждение безопасности при первом запуске, нажмите правой кнопкой мыши по `Launch_CueGridPro.command` &rarr; **Открыть**.
+   - При **первом запуске** скрипт сам создаст `.venv`, установит все зависимости и откроет CueGrid Pro в отдельном окне (Chrome/Edge/Brave или Safari). Подробнее о сборке `.app` см. в [`MacOS/README.md`](MacOS/README.md).
 
 ### 📖 Как импортировать результат в Pioneer Rekordbox
 
