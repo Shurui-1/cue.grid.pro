@@ -25,6 +25,44 @@ def path_to_rekordbox_url(local_path: str) -> str:
     return f"file://localhost{quoted_path}"
 
 
+MP3_DECODER_DELAY_SAMPLES = 529  # fixed MDCT decoder delay, added to the encoder delay in the LAME tag
+
+
+def mp3_gapless_offset_sec(file_path: str, sample_rate: int) -> float:
+    """
+    Seconds by which Rekordbox's timeline runs ahead of ours for this file.
+
+    Our decoder (libsndfile/mpg123) honours the LAME/Info gapless header and trims
+    the encoder + decoder delay (576 + 529 = 1105 samples, ~25 ms, for typical LAME
+    files). Rekordbox does not trim it, so every position we measure on an MP3 must
+    be shifted by that delay before it lands on the same audio in Rekordbox.
+    Returns 0.0 for non-MP3 files or MP3s without a LAME/Lavc tag.
+    """
+    if not file_path.lower().endswith(".mp3") or sample_rate <= 0:
+        return 0.0
+    try:
+        with open(file_path, "rb") as f:
+            header = f.read(10)
+            start = 0
+            if header[:3] == b"ID3":
+                start = 10 + ((header[6] << 21) | (header[7] << 14) | (header[8] << 7) | header[9])
+            f.seek(start)
+            frame = f.read(4096)
+    except OSError:
+        return 0.0
+    for xing_id in (b"Xing", b"Info"):
+        xing = frame.find(xing_id)
+        if xing < 0:
+            continue
+        for encoder_id in (b"LAME", b"Lavc"):
+            tag = frame.find(encoder_id, xing, xing + 200)
+            if tag >= 0 and tag + 24 <= len(frame):
+                b = frame[tag + 21:tag + 24]
+                encoder_delay = (b[0] << 4) | (b[1] >> 4)
+                return (encoder_delay + MP3_DECODER_DELAY_SAMPLES) / sample_rate
+    return 0.0
+
+
 def rekordbox_url_to_path(file_url: str) -> str:
     r"""
     Converts a Rekordbox XML Location URI back into a local OS file path.
@@ -204,7 +242,10 @@ def build_rekordbox_xml(
         
         duration_sec = int(round(item.get("duration", 0)))
         bpm = item.get("bpm", 128.00)
-        first_beat = item.get("first_beat_offset", 0.0)
+        # Tracks imported from Rekordbox XML are already on Rekordbox's timeline
+        shift = 0.0 if item.get("from_rekordbox_xml") else mp3_gapless_offset_sec(
+            file_path, int(item.get("samplerate") or 44100))
+        first_beat = item.get("first_beat_offset", 0.0) + shift
         
         bpm_attr = f"{bpm:.2f}" if export_bpm else "0.00"
         
@@ -244,7 +285,7 @@ def build_rekordbox_xml(
             tempo_nodes = item.get("tempo_nodes")
             if tempo_nodes and len(tempo_nodes) > 1:
                 for t_idx, tn in enumerate(tempo_nodes):
-                    t_inizio = f"{first_beat:.3f}" if t_idx == 0 else f"{float(tn.get('inizio', 0.0)):.3f}"
+                    t_inizio = f"{first_beat:.3f}" if t_idx == 0 else f"{float(tn.get('inizio', 0.0)) + shift:.3f}"
                     t_bpm = bpm_attr if t_idx == 0 else (f"{float(tn.get('bpm', bpm)):.2f}" if export_bpm else "0.00")
                     ET.SubElement(
                         track_elem,
@@ -272,7 +313,7 @@ def build_rekordbox_xml(
             r_str = str(color.get("r", 0))
             g_str = str(color.get("g", 229))
             b_str = str(color.get("b", 255))
-            start_sec = f"{cue.get('timestamp', 0.0):.3f}"
+            start_sec = f"{cue.get('timestamp', 0.0) + shift:.3f}"
             cue_name = str(cue.get("name", ""))
             
             # Hot Cue position mark (Num = 0..7 for Hot Cues A..H)

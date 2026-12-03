@@ -10,10 +10,10 @@ if PROJ_DIR not in sys.path:
 
 try:
     from backend.analyzer import analyze_audio_track, calculate_cue_points, fast_extract_peaks_and_duration
-    from backend.rekordbox_xml import build_rekordbox_xml, path_to_rekordbox_url, parse_rekordbox_xml, rekordbox_url_to_path
+    from backend.rekordbox_xml import build_rekordbox_xml, path_to_rekordbox_url, parse_rekordbox_xml, rekordbox_url_to_path, mp3_gapless_offset_sec
 except ImportError:
     from app.analyzer import analyze_audio_track, calculate_cue_points, fast_extract_peaks_and_duration
-    from app.rekordbox_xml import build_rekordbox_xml, path_to_rekordbox_url, parse_rekordbox_xml, rekordbox_url_to_path
+    from app.rekordbox_xml import build_rekordbox_xml, path_to_rekordbox_url, parse_rekordbox_xml, rekordbox_url_to_path, mp3_gapless_offset_sec
 
 import tempfile
 
@@ -145,7 +145,24 @@ def run_tests():
     assert len(marks_mem) == 8, f"Expected 8 memory cues, got {len(marks_mem)}"
     assert all(int(m.attrib["Num"]) == -1 for m in marks_mem), "All marks should be Memory Cues (Num == -1)"
     print("[XML Export Options] Tested customizable export flags (Beatgrid, BPM, Hot Cues, Memory Cues) successfully.")
-    
+
+    # MP3 gapless delay: a LAME tag with encoder delay 576 -> (576 + 529) / 44100 s shift
+    fake_mp3 = os.path.join(tempfile.gettempdir(), "gapless_test.mp3")
+    lame_tag = b"LAME3.100" + bytes(12) + bytes([576 >> 4, (576 & 0xF) << 4, 0])
+    with open(fake_mp3, "wb") as f:
+        f.write(b"\xff\xfb\x90\x00" + bytes(32) + b"Info" + bytes(116) + lame_tag)
+    assert abs(mp3_gapless_offset_sec(fake_mp3, 44100) - 1105 / 44100) < 1e-9
+    assert mp3_gapless_offset_sec(test_wav, 44100) == 0.0, "Non-MP3 files must not be shifted"
+    mp3_item = dict(track_item, file_path=fake_mp3, samplerate=44100)
+    tr_mp3 = ET.fromstring(build_rekordbox_xml([mp3_item])).find("COLLECTION/TRACK")
+    shifted = float(tr_mp3.find("TEMPO").attrib["Inizio"]) - analysis["first_beat_offset"]
+    assert abs(shifted - 0.025) < 0.001, f"MP3 grid should move ~25 ms to Rekordbox's timeline, moved {shifted}"
+    imported_item = dict(mp3_item, from_rekordbox_xml=True)
+    tr_imp = ET.fromstring(build_rekordbox_xml([imported_item])).find("COLLECTION/TRACK")
+    assert abs(float(tr_imp.find("TEMPO").attrib["Inizio"]) - analysis["first_beat_offset"]) < 0.001, "Rekordbox-imported grids must not be shifted"
+    os.remove(fake_mp3)
+    print("[XML Export] MP3 gapless delay compensation verified (~25 ms, skipped for WAV and Rekordbox-imported grids).")
+
     print("\n=== 6. Testing Drumless Intro Beatgrid Back-Propagation ===")
     intro_wav = os.path.join(tempfile.gettempdir(), "test_track_ambient_intro.wav")
     sr = 22050
