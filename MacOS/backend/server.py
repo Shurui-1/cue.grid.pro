@@ -4,7 +4,7 @@ import tempfile
 import shutil
 import asyncio
 import subprocess
-from typing import List, Optional
+from typing import List
 from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Query
 from fastapi.responses import HTMLResponse, FileResponse, Response, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -44,6 +44,11 @@ TEMP_DIR = os.path.join(tempfile.gettempdir(), "rekordbox_auto_cues")
 os.makedirs(TEMP_DIR, exist_ok=True)
 
 
+def _err(code: str, file: str = "", detail: str = "") -> dict:
+    """Error payload the UI translates via i18n.js (key srvErr_<code>), so messages follow the language switcher."""
+    return {"code": code, "file": file, "detail": detail}
+
+
 class RecalculateRequest(BaseModel):
     duration: float
     bpm: float
@@ -73,7 +78,6 @@ class PathAnalysisRequest(BaseModel):
 class ExportXmlRequest(BaseModel):
     tracks: List[dict]
     playlist_name: str = "Auto Cues"
-    save_to_path: Optional[str] = None
     export_beatgrid: bool = True
     export_bpm: bool = True
     export_hot_cues: bool = True
@@ -184,7 +188,7 @@ async def analyze_paths_endpoint(req: PathAnalysisRequest):
     
     for path in req.file_paths:
         if not os.path.exists(path):
-            errors.append(f"Файл не найден: {path}")
+            errors.append(_err("fileNotFound", file=path))
             continue
             
         try:
@@ -204,7 +208,7 @@ async def analyze_paths_endpoint(req: PathAnalysisRequest):
             )
             results.append(analysis)
         except Exception as e:
-            errors.append(f"Ошибка при анализе '{os.path.basename(path)}': {str(e)}")
+            errors.append(_err("analyzeFailed", file=os.path.basename(path), detail=str(e)))
             
     return {"tracks": results, "errors": errors}
 
@@ -263,7 +267,7 @@ async def analyze_upload_endpoint(
                 
             results.append(analysis)
         except Exception as e:
-            errors.append(f"Ошибка при обработке '{safe_filename}': {str(e)}")
+            errors.append(_err("uploadFailed", file=safe_filename, detail=str(e)))
         finally:
             try:
                 temp_file.close()
@@ -307,7 +311,7 @@ class ReanalyzeSingleRequest(BaseModel):
 async def reanalyze_track_endpoint(req: ReanalyzeSingleRequest):
     """Re-runs full audio analysis (standard or Deep Drop-Anchored mode) on an already loaded track."""
     if not os.path.exists(req.file_path):
-        raise HTTPException(status_code=404, detail=f"Файл трека не найден: {req.file_path}")
+        raise HTTPException(status_code=404, detail=_err("fileNotFound", file=req.file_path))
     try:
         analysis = await asyncio.to_thread(
             _analyze_single_track,
@@ -324,18 +328,18 @@ async def reanalyze_track_endpoint(req: ReanalyzeSingleRequest):
         )
         return {"track": analysis}
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Ошибка переанализа: {str(e)}")
+        raise HTTPException(status_code=500, detail=_err("reanalyzeFailed", detail=str(e)))
 
 
 @app.post("/api/import-xml-path")
 async def import_xml_path_endpoint(req: ImportXmlPathRequest):
     """Imports pre-analyzed Beatgrid and BPM from a local Rekordbox XML file and calculates cues."""
     if not os.path.exists(req.xml_path):
-        raise HTTPException(status_code=404, detail=f"XML файл не найден: {req.xml_path}")
+        raise HTTPException(status_code=404, detail=_err("xmlNotFound", file=req.xml_path))
     try:
         parsed = await asyncio.to_thread(parse_rekordbox_xml, req.xml_path, True)
         if not parsed:
-            return {"tracks": [], "errors": ["В выбранном XML-файле не найдено треков в <COLLECTION>."]}
+            return {"tracks": [], "errors": [_err("xmlNoTracks")]}
         tracks = await asyncio.to_thread(
             _process_imported_xml_tracks,
             parsed,
@@ -348,7 +352,7 @@ async def import_xml_path_endpoint(req: ImportXmlPathRequest):
         )
         return {"tracks": tracks, "errors": []}
     except Exception as e:
-        return {"tracks": [], "errors": [f"Ошибка чтения Rekordbox XML: {str(e)}"]}
+        return {"tracks": [], "errors": [_err("xmlReadFailed", detail=str(e))]}
 
 
 @app.post("/api/import-xml-upload")
@@ -367,7 +371,7 @@ async def import_xml_upload_endpoint(
         xml_str = raw_bytes.decode("utf-8", errors="replace")
         parsed = await asyncio.to_thread(parse_rekordbox_xml, xml_str, False)
         if not parsed:
-            return {"tracks": [], "errors": ["В загруженном XML-файле не найдено треков в <COLLECTION>."]}
+            return {"tracks": [], "errors": [_err("xmlNoTracks")]}
         tracks = await asyncio.to_thread(
             _process_imported_xml_tracks,
             parsed,
@@ -380,7 +384,7 @@ async def import_xml_upload_endpoint(
         )
         return {"tracks": tracks, "errors": []}
     except Exception as e:
-        return {"tracks": [], "errors": [f"Ошибка импорта Rekordbox XML: {str(e)}"]}
+        return {"tracks": [], "errors": [_err("xmlReadFailed", detail=str(e))]}
 
 
 @app.post("/api/export-xml")
@@ -398,14 +402,6 @@ async def export_xml_endpoint(req: ExportXmlRequest):
         export_memory_cues=req.export_memory_cues
     )
     
-    if req.save_to_path:
-        try:
-            with open(req.save_to_path, "w", encoding="utf-8") as f:
-                f.write(xml_content)
-            return {"status": "saved", "path": req.save_to_path}
-        except Exception as e:
-            raise HTTPException(status_code=500, detail=f"Failed to save XML to path: {e}")
-            
     # Return as downloadable file
     return Response(
         content=xml_content,
@@ -419,9 +415,6 @@ async def export_xml_endpoint(req: ExportXmlRequest):
 @app.get("/api/audio-stream")
 async def audio_stream_endpoint(path: str = Query(...)):
     """Streams local audio file for in-browser playback."""
-    if not os.path.exists(path):
-        raise HTTPException(status_code=404, detail="Audio file not found")
-        
     ext = os.path.splitext(path)[1].lower()
     media_types = {
         ".mp3": "audio/mpeg",
@@ -432,8 +425,12 @@ async def audio_stream_endpoint(path: str = Query(...)):
         ".aiff": "audio/aiff",
         ".aif": "audio/aiff"
     }
-    media_type = media_types.get(ext, "application/octet-stream")
-    return FileResponse(path, media_type=media_type)
+    # Only audio: this endpoint takes any path, so it must not serve arbitrary files
+    if ext not in media_types:
+        raise HTTPException(status_code=403, detail="Only audio files can be streamed")
+    if not os.path.isfile(path):
+        raise HTTPException(status_code=404, detail="Audio file not found")
+    return FileResponse(path, media_type=media_types[ext])
 
 
 def _run_osascript(script: str) -> tuple[bool, str, bool]:
