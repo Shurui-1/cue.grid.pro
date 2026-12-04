@@ -33,6 +33,15 @@ if not exist ".venv\Scripts\python.exe" (
     echo.
 )
 
+.venv\Scripts\python.exe -c "import pyrekordbox" >nul 2>&1
+if errorlevel 1 (
+    echo Installing updated dependencies from requirements.txt...
+    .venv\Scripts\python.exe -m pip install -r requirements.txt --no-warn-script-location
+    if errorlevel 1 (
+        echo [WARNING] Optional pyrekordbox dependency could not be installed. Direct Rekordbox library import may be unavailable.
+    )
+)
+
 echo Launching CueGrid Pro...
 .venv\Scripts\python.exe start.py
 pause
