@@ -38,7 +38,7 @@ def extract_metadata(file_path: str) -> Dict[str, Any]:
     
     metadata = {
         "title": base_name,
-        "artist": "Unknown Artist",
+        "artist": "",  # the UI shows "Unknown Artist"; an empty value keeps the export from writing it
         "album": "",
         "duration": 0.0,
         "bitrate": 320,

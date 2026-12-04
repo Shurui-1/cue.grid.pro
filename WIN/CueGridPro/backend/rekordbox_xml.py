@@ -1,6 +1,5 @@
 import os
 import urllib.parse
-from datetime import datetime
 import xml.etree.ElementTree as ET
 from xml.dom import minidom
 from typing import List, Dict, Any
@@ -146,7 +145,7 @@ def parse_rekordbox_xml(xml_content_or_path: str, is_file_path: bool = True) -> 
             "location_url": loc,
             "file_name": file_name,
             "title": title,
-            "artist": attrib.get("Artist", "Unknown Artist"),
+            "artist": attrib.get("Artist", ""),
             "album": attrib.get("Album", ""),
             "genre": attrib.get("Genre", ""),
             "kind": attrib.get("Kind", "MP3 File"),
@@ -193,8 +192,6 @@ def build_rekordbox_xml(
     # Collection node
     collection = ET.SubElement(root, "COLLECTION", Entries=str(len(tracks_data)))
     
-    today_str = datetime.now().strftime("%Y-%m-%d")
-    
     for idx, item in enumerate(tracks_data, start=1):
         file_path = item.get("file_path", "")
         if file_path:
@@ -208,36 +205,23 @@ def build_rekordbox_xml(
         
         bpm_attr = f"{bpm:.2f}" if export_bpm else "0.00"
         
-        # Track attributes
-        track_elem = ET.SubElement(
-            collection,
-            "TRACK",
-            TrackID=str(idx),
-            Name=str(item.get("title", os.path.basename(file_path))),
-            Artist=str(item.get("artist", "Unknown Artist")),
-            Composer="",
-            Album=str(item.get("album", "")),
-            Grouping="",
-            Genre=str(item.get("genre", "")),
-            Kind=str(item.get("kind", "MP3 File")),
-            Size=str(item.get("size", 0)),
-            TotalTime=str(duration_sec),
-            DiscNumber="0",
-            TrackNumber="0",
-            Year="0",
-            AverageBpm=bpm_attr,
-            DateAdded=today_str,
-            BitRate=str(item.get("bitrate", 320)),
-            SampleRate=str(item.get("samplerate", 44100)),
-            Comments="Auto-cued by Rekordbox Auto Cue Generator",
-            PlayCount="0",
-            Rating="0",
-            Location=file_url,
-            Remixer="",
-            Tonality="",
-            Label="",
-            Mix=""
-        )
+        # Only write attributes CueGrid Pro actually knows. On "Import to Collection",
+        # Rekordbox overwrites existing tracks with every attribute present here, so
+        # placeholders (Year="0", Rating="0", PlayCount="0", empty Genre, today's
+        # DateAdded, ...) would wipe the user's real metadata.
+        track_attrs = {
+            "TrackID": str(idx),
+            "Name": str(item.get("title") or os.path.basename(file_path)),
+            "Location": file_url,
+        }
+        if duration_sec > 0:
+            track_attrs["TotalTime"] = str(duration_sec)
+        if export_bpm:
+            track_attrs["AverageBpm"] = bpm_attr
+        for attr, key in (("Artist", "artist"), ("Album", "album"), ("Genre", "genre")):
+            if item.get(key):
+                track_attrs[attr] = str(item[key])
+        track_elem = ET.SubElement(collection, "TRACK", track_attrs)
         
         # Tempo / Beatgrid definition (if enabled)
         if export_beatgrid:

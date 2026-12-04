@@ -122,7 +122,10 @@ def run_tests():
     track_node = collection[0]
     assert track_node.attrib["Name"] == "test_track_128bpm"
     assert track_node.attrib["AverageBpm"] == f"{analysis['bpm']:.2f}"
-    
+    # Placeholder metadata would overwrite the user's library on "Import to Collection"
+    for attr in ("Artist", "Genre", "Year", "Rating", "PlayCount", "Comments", "DateAdded"):
+        assert attr not in track_node.attrib, f"Export must not write placeholder {attr}"
+
     marks = track_node.findall("POSITION_MARK")
     # 8 hot cues + 8 memory cues = 16 position marks
     assert len(marks) == 16, f"Expected 16 marks, got {len(marks)}"
