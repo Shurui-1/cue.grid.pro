@@ -135,6 +135,13 @@ const TRANSLATIONS = {
     alertAnalyzeFailed: 'Failed to analyze selected files:\n• ',
     progressAnalyzingLocal: 'Analyzing local tracks ({current} of {total}): {name}...',
     alertAnalyzeError: 'Analysis error:\n• ',
+    srvErr_fileNotFound: 'File not found: {file}',
+    srvErr_analyzeFailed: "Analysis failed for '{file}': {detail}",
+    srvErr_uploadFailed: "Processing failed for '{file}': {detail}",
+    srvErr_reanalyzeFailed: 'Re-analysis failed: {detail}',
+    srvErr_xmlNotFound: 'XML file not found: {file}',
+    srvErr_xmlNoTracks: 'No tracks found in the <COLLECTION> of this XML file.',
+    srvErr_xmlReadFailed: 'Could not read Rekordbox XML: {detail}',
     modeLabelDrop: 'Deep First-Drop Analysis',
     modeLabelFast: 'Standard Fast Analysis',
     progressReanalyzing: '{mode} ({current} of {total}): {name}...',
@@ -302,6 +309,13 @@ const TRANSLATIONS = {
     alertAnalyzeFailed: 'Ausgewählte Dateien konnten nicht analysiert werden:\n• ',
     progressAnalyzingLocal: 'Analysiere lokale Tracks ({current} von {total}): {name}...',
     alertAnalyzeError: 'Analysefehler:\n• ',
+    srvErr_fileNotFound: 'Datei nicht gefunden: {file}',
+    srvErr_analyzeFailed: "Analyse fehlgeschlagen für '{file}': {detail}",
+    srvErr_uploadFailed: "Verarbeitung fehlgeschlagen für '{file}': {detail}",
+    srvErr_reanalyzeFailed: 'Neuanalyse fehlgeschlagen: {detail}',
+    srvErr_xmlNotFound: 'XML-Datei nicht gefunden: {file}',
+    srvErr_xmlNoTracks: 'In der <COLLECTION> dieser XML-Datei wurden keine Tracks gefunden.',
+    srvErr_xmlReadFailed: 'Rekordbox-XML konnte nicht gelesen werden: {detail}',
     modeLabelDrop: 'Tiefenanalyse ab erstem Drop',
     modeLabelFast: 'Standard-Schnellanalyse',
     progressReanalyzing: '{mode} ({current} von {total}): {name}...',
@@ -469,6 +483,13 @@ const TRANSLATIONS = {
     alertAnalyzeFailed: 'Не удалось проанализировать выбранные файлы:\n• ',
     progressAnalyzingLocal: 'Анализ локальных треков ({current} из {total}): {name}...',
     alertAnalyzeError: 'Ошибка анализа:\n• ',
+    srvErr_fileNotFound: 'Файл не найден: {file}',
+    srvErr_analyzeFailed: "Ошибка при анализе '{file}': {detail}",
+    srvErr_uploadFailed: "Ошибка при обработке '{file}': {detail}",
+    srvErr_reanalyzeFailed: 'Ошибка переанализа: {detail}',
+    srvErr_xmlNotFound: 'XML файл не найден: {file}',
+    srvErr_xmlNoTracks: 'В XML-файле не найдено треков в <COLLECTION>.',
+    srvErr_xmlReadFailed: 'Ошибка чтения Rekordbox XML: {detail}',
     modeLabelDrop: 'Глубокий анализ от Первого Дропа',
     modeLabelFast: 'Стандартный быстрый анализ',
     progressReanalyzing: '{mode} ({current} из {total}): {name}...',
@@ -529,6 +550,15 @@ function t(key, params = {}) {
     str = str.replaceAll(`{${k}}`, String(v));
   }
   return str;
+}
+
+/**
+ * Formats an error from the server: either a plain string or {code, file, detail},
+ * which is translated via the srvErr_<code> key so it follows the language switcher.
+ */
+function formatServerError(err) {
+  if (!err || typeof err !== 'object') return String(err ?? '');
+  return t(`srvErr_${err.code}`, { file: err.file || '', detail: err.detail || '' });
 }
 
 /**

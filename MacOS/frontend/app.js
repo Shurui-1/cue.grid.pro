@@ -375,7 +375,7 @@ async function importLocalXmlPath(xmlPath) {
       appendTracks(data.tracks);
     }
     if (data.errors && data.errors.length > 0) {
-      alert(t('alertXmlImportWarn') + data.errors.join('\n• '));
+      alert(t('alertXmlImportWarn') + data.errors.map(formatServerError).join('\n• '));
     }
     showProgress(t('progressImportXmlDone'), 100);
     setTimeout(hideProgress, 700);
@@ -411,7 +411,7 @@ async function uploadAndImportXmlFiles(xmlFiles) {
         appendTracks(data.tracks);
       }
       if (data.errors && data.errors.length > 0) {
-        alert(t('alertXmlImportWarn') + data.errors.join('\n• '));
+        alert(t('alertXmlImportWarn') + data.errors.map(formatServerError).join('\n• '));
       }
     } catch (err) {
       alert(`${t('alertXmlImportErr')}${file.name}: ` + err.message);
@@ -482,7 +482,7 @@ async function uploadAndAnalyzeFiles(files) {
         let errMsg = t('errServerHttp', { status: res.status });
         try {
           const errData = await res.json();
-          if (errData.detail) errMsg = errData.detail;
+          if (errData.detail) errMsg = formatServerError(errData.detail);
         } catch (_) {}
         errors.push(`${file.name}: ${errMsg}`);
         continue;
@@ -494,7 +494,7 @@ async function uploadAndAnalyzeFiles(files) {
         successCount++;
       }
       if (data.errors && data.errors.length > 0) {
-        errors.push(...data.errors);
+        errors.push(...data.errors.map(formatServerError));
       }
     } catch (err) {
       console.error('Track analysis error:', file.name, err);
@@ -555,7 +555,7 @@ async function analyzeLocalPaths(filePaths) {
         let errMsg = `HTTP ${res.status}`;
         try {
           const errData = await res.json();
-          if (errData.detail) errMsg = errData.detail;
+          if (errData.detail) errMsg = formatServerError(errData.detail);
         } catch (_) {}
         errors.push(`${currentName}: ${errMsg}`);
         continue;
@@ -567,7 +567,7 @@ async function analyzeLocalPaths(filePaths) {
         successCount += data.tracks.length;
       }
       if (data.errors && data.errors.length > 0) {
-        errors.push(...data.errors);
+        errors.push(...data.errors.map(formatServerError));
       }
     } catch (err) {
       console.error('Local path analysis error:', err);
