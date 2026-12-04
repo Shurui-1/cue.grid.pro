@@ -54,6 +54,9 @@ def build():
         "backend.server",
         "backend.analyzer",
         "backend.rekordbox_xml",
+        "backend.rekordbox_db",
+        "pyrekordbox",
+        "sqlcipher3",
     ]
 
     hidden_args = []

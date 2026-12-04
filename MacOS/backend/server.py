@@ -4,7 +4,7 @@ import tempfile
 import shutil
 import asyncio
 import subprocess
-from typing import List
+from typing import List, Optional
 from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Query
 from fastapi.responses import HTMLResponse, FileResponse, Response, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -13,13 +13,16 @@ from pydantic import BaseModel
 try:
     from .analyzer import analyze_audio_track, calculate_cue_points, fast_extract_peaks_and_duration
     from .rekordbox_xml import build_rekordbox_xml, save_rekordbox_xml, parse_rekordbox_xml
+    from .rekordbox_db import get_rekordbox_db_status, list_rekordbox_playlists, load_rekordbox_playlist_tracks
 except (ImportError, ModuleNotFoundError, ValueError):
     try:
         from backend.analyzer import analyze_audio_track, calculate_cue_points, fast_extract_peaks_and_duration
         from backend.rekordbox_xml import build_rekordbox_xml, save_rekordbox_xml, parse_rekordbox_xml
+        from backend.rekordbox_db import get_rekordbox_db_status, list_rekordbox_playlists, load_rekordbox_playlist_tracks
     except (ImportError, ModuleNotFoundError, ValueError):
         from analyzer import analyze_audio_track, calculate_cue_points, fast_extract_peaks_and_duration
         from rekordbox_xml import build_rekordbox_xml, save_rekordbox_xml, parse_rekordbox_xml
+        from rekordbox_db import get_rekordbox_db_status, list_rekordbox_playlists, load_rekordbox_playlist_tracks
 
 app = FastAPI(title="Rekordbox Auto Cue Generator", version="1.0.0")
 
@@ -60,6 +63,7 @@ class RecalculateRequest(BaseModel):
     max_memory_cues: int = 8
     color_scheme: str = "default"
     start_bar: int = 0
+    bar_times: Optional[List[float]] = None
 
 
 class PathAnalysisRequest(BaseModel):
@@ -130,7 +134,8 @@ def _process_imported_xml_tracks(
             naming_template=naming_template,
             max_hot_cues=max_hot_cues,
             max_memory_cues=max_memory_cues,
-            start_bar=start_bar
+            start_bar=start_bar,
+            bar_times=item.get("bar_times")
         )
         item["cue_points"] = cues
         results.append(item)
@@ -289,7 +294,8 @@ async def recalculate_cues_endpoint(req: RecalculateRequest):
         naming_template=req.naming_template,
         max_hot_cues=req.max_hot_cues,
         max_memory_cues=req.max_memory_cues,
-        start_bar=req.start_bar
+        start_bar=req.start_bar,
+        bar_times=req.bar_times
     )
     return {"cue_points": cues}
 
@@ -385,6 +391,77 @@ async def import_xml_upload_endpoint(
         return {"tracks": tracks, "errors": []}
     except Exception as e:
         return {"tracks": [], "errors": [_err("xmlReadFailed", detail=str(e))]}
+
+
+class LoadRekordboxPlaylistRequest(BaseModel):
+    playlist_id: str
+    range_start: Optional[int] = None
+    range_end: Optional[int] = None
+    skip_existing_hot_cues: bool = False
+    bar_interval: int = 16
+    cue_mode: str = "both"
+    naming_template: str = "{bar} Bars"
+    max_hot_cues: int = 8
+    max_memory_cues: int = 8
+    start_bar: int = 0
+
+
+@app.get("/api/rekordbox/status")
+async def rekordbox_status_endpoint():
+    """Checks whether pyrekordbox is available and local Rekordbox 6/7 master.db exists."""
+    return await asyncio.to_thread(get_rekordbox_db_status)
+
+
+@app.get("/api/rekordbox/playlists")
+async def rekordbox_playlists_endpoint():
+    """Lists playlists from local Rekordbox 6/7 master.db (read-only)."""
+    try:
+        return await asyncio.to_thread(list_rekordbox_playlists)
+    except ImportError as e:
+        raise HTTPException(status_code=503, detail=_err("rbLibNotInstalled", detail=str(e)))
+    except FileNotFoundError as e:
+        raise HTTPException(status_code=404, detail=_err("rbDbNotFound", detail=str(e)))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=_err("rbDbOpenFailed", detail=str(e)))
+
+
+@app.post("/api/rekordbox/load-playlist")
+async def rekordbox_load_playlist_endpoint(req: LoadRekordboxPlaylistRequest):
+    """Loads tracks and exact PQTZ beatgrids from a Rekordbox 6/7 playlist and places cues."""
+    try:
+        db_result = await asyncio.to_thread(
+            load_rekordbox_playlist_tracks,
+            req.playlist_id,
+            req.range_start,
+            req.range_end,
+            req.skip_existing_hot_cues,
+        )
+        raw_tracks = db_result["tracks"]
+        tracks = await asyncio.to_thread(
+            _process_imported_xml_tracks,
+            raw_tracks,
+            req.bar_interval,
+            req.cue_mode,
+            req.naming_template,
+            req.max_hot_cues,
+            req.max_memory_cues,
+            req.start_bar,
+        )
+        return {
+            "playlist_name": db_result["playlist_name"],
+            "total_in_playlist": db_result["total_in_playlist"],
+            "skipped_existing": db_result["skipped_existing"],
+            "tracks": tracks,
+            "errors": [],
+        }
+    except ImportError as e:
+        raise HTTPException(status_code=503, detail=_err("rbLibNotInstalled", detail=str(e)))
+    except FileNotFoundError as e:
+        raise HTTPException(status_code=404, detail=_err("rbDbNotFound", detail=str(e)))
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=_err("rbPlaylistNotFound", detail=str(e)))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=_err("rbDbReadFailed", detail=str(e)))
 
 
 @app.post("/api/export-xml")

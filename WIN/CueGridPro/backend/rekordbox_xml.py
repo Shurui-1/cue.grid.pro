@@ -239,8 +239,8 @@ def build_rekordbox_xml(
         
         duration_sec = int(round(item.get("duration", 0)))
         bpm = item.get("bpm", 128.00)
-        # Tracks imported from Rekordbox XML are already on Rekordbox's timeline
-        shift = 0.0 if item.get("from_rekordbox_xml") else mp3_gapless_offset_sec(
+        # Tracks imported from Rekordbox XML or Rekordbox Library DB are already on Rekordbox's timeline
+        shift = 0.0 if (item.get("from_rekordbox_xml") or item.get("from_rekordbox_db")) else mp3_gapless_offset_sec(
             file_path, int(item.get("samplerate") or 44100))
         first_beat = item.get("first_beat_offset", 0.0) + shift
         

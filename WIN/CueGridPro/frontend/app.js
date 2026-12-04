@@ -18,7 +18,12 @@ const state = {
   exportBeatgrid: true,
   exportBpm: true,
   exportHotCues: true,
-  exportMemoryCues: true
+  exportMemoryCues: true,
+  exportPlaylistName: 'Auto Cues',
+  rbPlaylists: [],
+  rbCollectionCount: 0,
+  rbSelectedPlaylistId: null,
+  rbSelectedPlaylistName: ''
 };
 
 // DOM Elements
@@ -28,6 +33,7 @@ const xmlFileInput = document.getElementById('xmlFileInput');
 const btnBrowseFiles = document.getElementById('btnBrowseFiles');
 const btnBrowseFolder = document.getElementById('btnBrowseFolder');
 const btnImportXml = document.getElementById('btnImportXml');
+const btnLoadRekordboxLib = document.getElementById('btnLoadRekordboxLib');
 const progressContainer = document.getElementById('progressContainer');
 const progressBar = document.getElementById('progressBar');
 const progressPercent = document.getElementById('progressPercent');
@@ -59,6 +65,19 @@ const guideModal = document.getElementById('guideModal');
 const btnGuide = document.getElementById('btnGuide');
 const btnCloseModal = document.getElementById('btnCloseModal');
 const btnCloseModalBtn = document.getElementById('btnCloseModalBtn');
+
+// Rekordbox Library Modal Elements
+const rbLibraryModal = document.getElementById('rbLibraryModal');
+const btnCloseRbModal = document.getElementById('btnCloseRbModal');
+const btnCancelRbModal = document.getElementById('btnCancelRbModal');
+const btnConfirmRbLoad = document.getElementById('btnConfirmRbLoad');
+const rbStatusBox = document.getElementById('rbStatusBox');
+const rbPickerSection = document.getElementById('rbPickerSection');
+const rbPlaylistSearch = document.getElementById('rbPlaylistSearch');
+const rbPlaylistList = document.getElementById('rbPlaylistList');
+const rbRangeStart = document.getElementById('rbRangeStart');
+const rbRangeEnd = document.getElementById('rbRangeEnd');
+const chkRbSkipExisting = document.getElementById('chkRbSkipExisting');
 
 
 // -------------------------------------------------------------
@@ -152,6 +171,22 @@ function setupEventListeners() {
     });
   }
 
+  if (btnLoadRekordboxLib) {
+    btnLoadRekordboxLib.addEventListener('click', (e) => {
+      e.stopPropagation();
+      openRekordboxLibraryModal();
+    });
+  }
+
+  if (rbLibraryModal) {
+    const closeRb = () => rbLibraryModal.classList.add('hidden');
+    btnCloseRbModal.addEventListener('click', closeRb);
+    btnCancelRbModal.addEventListener('click', closeRb);
+    rbLibraryModal.querySelector('.modal-backdrop').addEventListener('click', closeRb);
+    rbPlaylistSearch.addEventListener('input', () => renderRekordboxPlaylistItems());
+    btnConfirmRbLoad.addEventListener('click', () => loadSelectedRekordboxPlaylist());
+  }
+
   fileInput.addEventListener('change', (e) => {
     if (e.target.files.length > 0) {
       handleSelectedFilesOrXml(Array.from(e.target.files));
@@ -174,6 +209,7 @@ function setupEventListeners() {
     if (confirm(t('confirmClearAll'))) {
       stopActiveAudio();
       state.tracks = [];
+      state.exportPlaylistName = 'Auto Cues';
       renderTracksList();
     }
   });
@@ -618,13 +654,169 @@ function hideProgress() {
 
 
 // -------------------------------------------------------------
+// Rekordbox 6/7 Local Library Direct Reader (Issue #5)
+// -------------------------------------------------------------
+
+async function openRekordboxLibraryModal() {
+  if (!rbLibraryModal) return;
+  rbLibraryModal.classList.remove('hidden');
+  rbPickerSection.classList.add('hidden');
+  btnConfirmRbLoad.disabled = true;
+  state.rbSelectedPlaylistId = null;
+  state.rbSelectedPlaylistName = '';
+  rbPlaylistSearch.value = '';
+  rbRangeStart.value = '';
+  rbRangeEnd.value = '';
+
+  rbStatusBox.classList.remove('hidden', 'error');
+  rbStatusBox.textContent = t('rbStatusConnecting');
+
+  try {
+    const res = await fetch('/api/rekordbox/playlists');
+    if (!res.ok) {
+      let msg = t('errServerHttp', { status: res.status });
+      try {
+        const errData = await res.json();
+        if (errData.detail) msg = formatServerError(errData.detail);
+      } catch (_) {}
+      rbStatusBox.classList.add('error');
+      rbStatusBox.textContent = msg;
+      return;
+    }
+
+    const data = await res.json();
+    state.rbPlaylists = data.playlists || [];
+    state.rbCollectionCount = data.collection_count || 0;
+
+    rbStatusBox.classList.add('hidden');
+    rbPickerSection.classList.remove('hidden');
+    renderRekordboxPlaylistItems();
+  } catch (err) {
+    rbStatusBox.classList.add('error');
+    rbStatusBox.textContent = t('alertConnectionFailed');
+  }
+}
+
+function renderRekordboxPlaylistItems() {
+  if (!rbPlaylistList) return;
+  const query = (rbPlaylistSearch.value || '').trim().toLowerCase();
+
+  const items = [
+    {
+      id: '__all__',
+      name: t('rbCollectionAll'),
+      full_name: t('rbCollectionAll'),
+      is_smart: false,
+      track_count: state.rbCollectionCount
+    },
+    ...state.rbPlaylists
+  ].filter(pl => !query || (pl.full_name || pl.name).toLowerCase().includes(query));
+
+  if (items.length === 0) {
+    rbPlaylistList.innerHTML = `<div class="rb-playlist-item" style="cursor:default;color:var(--text-dim)">${escapeHtml(t('rbNoPlaylistsMatch'))}</div>`;
+    return;
+  }
+
+  rbPlaylistList.innerHTML = '';
+  items.forEach(pl => {
+    const row = document.createElement('div');
+    row.className = 'rb-playlist-item' + (state.rbSelectedPlaylistId === pl.id ? ' selected' : '');
+    const smartBadge = pl.is_smart ? `<span class="rb-smart-badge">Smart</span>` : '';
+    row.innerHTML = `
+      <span class="rb-playlist-name">${escapeHtml(pl.full_name || pl.name)} ${smartBadge}</span>
+      <span class="rb-playlist-count">${pl.track_count} ${escapeHtml(t('rbTracksUnit'))}</span>
+    `;
+    row.addEventListener('click', () => {
+      state.rbSelectedPlaylistId = pl.id;
+      state.rbSelectedPlaylistName = pl.name;
+      btnConfirmRbLoad.disabled = false;
+      renderRekordboxPlaylistItems();
+    });
+    row.addEventListener('dblclick', () => {
+      state.rbSelectedPlaylistId = pl.id;
+      state.rbSelectedPlaylistName = pl.name;
+      loadSelectedRekordboxPlaylist();
+    });
+    rbPlaylistList.appendChild(row);
+  });
+}
+
+async function loadSelectedRekordboxPlaylist() {
+  if (!state.rbSelectedPlaylistId) return;
+
+  const playlistId = state.rbSelectedPlaylistId;
+  const playlistLabel = state.rbSelectedPlaylistName || 'Rekordbox';
+  const startVal = parseInt(rbRangeStart.value, 10);
+  const endVal = parseInt(rbRangeEnd.value, 10);
+  const skipExisting = Boolean(chkRbSkipExisting && chkRbSkipExisting.checked);
+
+  rbLibraryModal.classList.add('hidden');
+  showProgress(t('progressLoadingRbPlaylist', { name: playlistLabel }), 35);
+
+  try {
+    const res = await fetch('/api/rekordbox/load-playlist', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        playlist_id: playlistId,
+        range_start: (!isNaN(startVal) && startVal > 0) ? startVal : null,
+        range_end: (!isNaN(endVal) && endVal > 0) ? endVal : null,
+        skip_existing_hot_cues: skipExisting,
+        bar_interval: state.currentInterval,
+        cue_mode: state.cueMode,
+        naming_template: state.namingTemplate,
+        max_hot_cues: state.maxHotCues,
+        max_memory_cues: state.maxMemoryCues,
+        start_bar: 0
+      })
+    });
+
+    if (!res.ok) {
+      let msg = t('errServerHttp', { status: res.status });
+      try {
+        const errData = await res.json();
+        if (errData.detail) msg = formatServerError(errData.detail);
+      } catch (_) {}
+      hideProgress();
+      alert(msg);
+      return;
+    }
+
+    const data = await res.json();
+    const loadedTracks = data.tracks || [];
+    const skipped = data.skipped_existing || 0;
+    const plName = data.playlist_name || playlistLabel;
+
+    if (loadedTracks.length > 0) {
+      if (state.tracks.length === 0 && plName) {
+        state.exportPlaylistName = plName;
+      }
+      appendTracks(loadedTracks);
+      const doneMsg = skipped > 0
+        ? t('progressLoadedRbSkipped', { count: loadedTracks.length, name: plName, skipped })
+        : t('progressLoadedRbPlaylist', { count: loadedTracks.length, name: plName });
+      showProgress(doneMsg, 100);
+      setTimeout(hideProgress, 1200);
+    } else {
+      hideProgress();
+      alert(t('alertRbEmptySelection'));
+    }
+  } catch (err) {
+    hideProgress();
+    alert(t('alertConnectionFailed'));
+  }
+}
+
+
+// -------------------------------------------------------------
 // Recalculation Engine
 // -------------------------------------------------------------
 
 async function recalculateAllTracks() {
   for (const track of state.tracks) {
-    // Only auto-adjust BPM octave if it was NOT imported from a locked Rekordbox XML grid
-    if (!track.from_rekordbox_xml && state.minBpm > 0 && state.maxBpm >= state.minBpm) {
+    // Only auto-adjust BPM octave if it was NOT imported from a locked Rekordbox grid (XML or Library DB)
+    const hasLockedGrid = Boolean(track.from_rekordbox_xml || track.from_rekordbox_db);
+    if (!hasLockedGrid && state.minBpm > 0 && state.maxBpm >= state.minBpm) {
       while (track.bpm < state.minBpm && (track.bpm * 2 <= state.maxBpm * 1.05 || track.bpm * 2 <= state.minBpm + (state.maxBpm - state.minBpm) * 0.5)) {
         track.bpm = Math.round(track.bpm * 2 * 100) / 100;
       }
@@ -644,7 +836,7 @@ async function reanalyzeAllLoadedTracks() {
 
   for (let i = 0; i < total; i++) {
     const track = state.tracks[i];
-    if (track.from_rekordbox_xml) {
+    if (track.from_rekordbox_xml || track.from_rekordbox_db) {
       // Track already has a pre-analyzed Rekordbox grid — only recalculate cues!
       await recalculateTrackCues(track);
       continue;
@@ -704,7 +896,8 @@ async function recalculateTrackCues(track) {
         naming_template: state.namingTemplate,
         max_hot_cues: state.maxHotCues,
         max_memory_cues: state.maxMemoryCues,
-        start_bar: 0
+        start_bar: 0,
+        bar_times: track.bar_times || null
       })
     });
     const data = await res.json();
@@ -759,8 +952,17 @@ function createTrackCard(track) {
     ? `<span class="badge-drop" onclick="seekTrackPosition('${track.id}', ${track.drop_time})" title="${escapeHtml(t('badgeDropTitle', { time: formatMinSec(track.drop_time) }))}">${escapeHtml(t('badgeDropLabel', { time: formatMinSec(track.drop_time), sec: track.drop_time.toFixed(2) }))}</span>`
     : '';
 
-  const rbGridBadgeHtml = track.from_rekordbox_xml
-    ? `<span class="badge-rb-grid" title="${escapeHtml(t('badgeRbGridTitle'))}">${escapeHtml(t('badgeRbGridLabel'))}</span>`
+  let rbGridBadgeHtml = '';
+  if (track.from_rekordbox_db) {
+    const titleKey = track.has_pqtz ? 'badgeRbDbPqtzTitle' : 'badgeRbDbTitle';
+    const labelKey = track.has_pqtz ? 'badgeRbDbPqtzLabel' : 'badgeRbDbLabel';
+    rbGridBadgeHtml = `<span class="badge-rb-grid" title="${escapeHtml(t(titleKey))}">${escapeHtml(t(labelKey))}</span>`;
+  } else if (track.from_rekordbox_xml) {
+    rbGridBadgeHtml = `<span class="badge-rb-grid" title="${escapeHtml(t('badgeRbGridTitle'))}">${escapeHtml(t('badgeRbGridLabel'))}</span>`;
+  }
+
+  const existingCuesBadgeHtml = (track.from_rekordbox_db && ((track.existing_hot_cues || 0) > 0 || (track.existing_memory_cues || 0) > 0))
+    ? `<span class="badge-existing-cues" title="${escapeHtml(t('badgeExistingCuesTitle'))}">${escapeHtml(t('badgeExistingCuesLabel', { hot: track.existing_hot_cues || 0, mem: track.existing_memory_cues || 0 }))}</span>`
     : '';
 
   card.innerHTML = `
@@ -774,6 +976,7 @@ function createTrackCard(track) {
           <span>${track.samplerate} Hz</span>
           <span>⏱ ${formatMinSec(track.duration)}</span>
           ${rbGridBadgeHtml}
+          ${existingCuesBadgeHtml}
           ${dropBadgeHtml}
         </div>
       </div>
@@ -1193,7 +1396,7 @@ async function handleExportXml() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         tracks: state.tracks,
-        playlist_name: 'Auto Cues',
+        playlist_name: state.exportPlaylistName || 'Auto Cues',
         export_beatgrid: state.exportBeatgrid,
         export_bpm: state.exportBpm,
         export_hot_cues: state.exportHotCues,

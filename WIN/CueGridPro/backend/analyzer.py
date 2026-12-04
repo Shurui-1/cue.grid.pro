@@ -993,7 +993,8 @@ def calculate_cue_points(
     max_hot_cues: int = 8,
     max_memory_cues: int = 8,
     color_scheme: str = "default",
-    start_bar: int = 0
+    start_bar: int = 0,
+    bar_times: Optional[List[float]] = None
 ) -> List[Dict[str, Any]]:
     """
     Calculates cue points positioned every `bar_interval` bars.
@@ -1009,6 +1010,9 @@ def calculate_cue_points(
     - max_memory_cues: Maximum number of Memory Cues to assign (usually 8, 0 for unlimited)
     - color_scheme: "default", "rainbow", "energy", "single"
     - start_bar: Starting bar index (default 0 = start at first beat / Bar 1, Beat 1)
+    - bar_times: Optional list of exact downbeat timestamps (sec) per bar from Rekordbox PQTZ.
+                 When provided, cues snap directly to the real PQTZ bar positions (accurate even
+                 on dynamic/drifting beatgrids) plus any manual nudge relative to bar_times[0].
     """
     if bpm <= 0 or duration <= 0 or bar_interval <= 0:
         return []
@@ -1016,14 +1020,25 @@ def calculate_cue_points(
     # In 4/4 time signature:
     seconds_per_beat = 60.0 / bpm
     seconds_per_bar = 4.0 * seconds_per_beat
-    seconds_per_interval = bar_interval * seconds_per_bar
+
+    # Manual nudge delta if user adjusted first_beat_offset after loading PQTZ bar_times
+    use_pqtz_bars = bool(bar_times and len(bar_times) > 0)
+    pqtz_delta = (first_beat_offset - float(bar_times[0])) if use_pqtz_bars else 0.0
 
     cue_points = []
     current_bar_index = start_bar
     cue_index = 0
 
     while True:
-        timestamp = first_beat_offset + (current_bar_index * seconds_per_bar)
+        if use_pqtz_bars:
+            if current_bar_index < len(bar_times):
+                timestamp = float(bar_times[current_bar_index]) + pqtz_delta
+            else:
+                extra_bars = current_bar_index - (len(bar_times) - 1)
+                timestamp = float(bar_times[-1]) + pqtz_delta + (extra_bars * seconds_per_bar)
+            timestamp = max(0.0, timestamp)
+        else:
+            timestamp = first_beat_offset + (current_bar_index * seconds_per_bar)
         
         # Don't place cue beyond the track duration
         if timestamp >= duration - 0.5:

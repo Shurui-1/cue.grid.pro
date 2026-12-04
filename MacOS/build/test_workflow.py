@@ -11,9 +11,11 @@ if PROJ_DIR not in sys.path:
 try:
     from backend.analyzer import analyze_audio_track, calculate_cue_points, fast_extract_peaks_and_duration
     from backend.rekordbox_xml import build_rekordbox_xml, path_to_rekordbox_url, parse_rekordbox_xml, rekordbox_url_to_path, mp3_gapless_offset_sec
+    from backend.rekordbox_db import extract_grid_from_pqtz, get_rekordbox_db_status
 except ImportError:
     from app.analyzer import analyze_audio_track, calculate_cue_points, fast_extract_peaks_and_duration
     from app.rekordbox_xml import build_rekordbox_xml, path_to_rekordbox_url, parse_rekordbox_xml, rekordbox_url_to_path, mp3_gapless_offset_sec
+    from app.rekordbox_db import extract_grid_from_pqtz, get_rekordbox_db_status
 
 import tempfile
 
@@ -464,6 +466,80 @@ def run_tests():
     assert len(imp_cues) == 8
     assert imp_cues[0]["timestamp"] == 0.125, f"Cue 0 must start right on Rekordbox Inizio 0.125s, got {imp_cues[0]['timestamp']}s"
     print(f"Placed {len(imp_cues)} Hot/Memory Cues onto Rekordbox grid (Cue 0 at {imp_cues[0]['timestamp']}s, Cue 1 at {imp_cues[1]['timestamp']}s).")
+
+    print("\n=== 6h. Testing Issue #5: Direct Rekordbox PQTZ Beatgrid & Drifting Tempo Cue Placement ===")
+    # Simulate a 70-bar PQTZ grid where BPM drifts slightly from 128.00 to 128.15 at bar 32
+    # (on a single-BPM formula, bar 64 would drift off by ~40ms; PQTZ bar_times keeps it at 0.0ms!)
+    pqtz_beats = []
+    pqtz_bpms = []
+    pqtz_times = []
+    cur_t = 0.100
+    for bar_i in range(70):
+        cur_bpm = 128.00 if bar_i < 32 else 128.15
+        b_step = 60.0 / cur_bpm
+        for b_num in (1, 2, 3, 4):
+            pqtz_beats.append(b_num)
+            pqtz_bpms.append(cur_bpm)
+            pqtz_times.append(cur_t)
+            cur_t += b_step
+
+    pqtz_grid = extract_grid_from_pqtz(pqtz_beats, pqtz_bpms, pqtz_times)
+    assert len(pqtz_grid["bar_times"]) == 70, f"Expected 70 bar downbeats, got {len(pqtz_grid['bar_times'])}"
+    assert abs(pqtz_grid["first_beat_offset"] - 0.100) < 1e-6
+    assert len(pqtz_grid["tempo_nodes"]) == 2, f"Expected 2 TEMPO nodes for tempo drift, got {len(pqtz_grid['tempo_nodes'])}"
+
+    pqtz_cues = calculate_cue_points(
+        duration=200.0,
+        bpm=pqtz_grid["bpm"],
+        first_beat_offset=pqtz_grid["first_beat_offset"],
+        bar_interval=16,
+        cue_mode="both",
+        max_hot_cues=8,
+        max_memory_cues=8,
+        start_bar=0,
+        bar_times=pqtz_grid["bar_times"]
+    )
+    # Bar 64 is cue index 4 (bars 0, 16, 32, 48, 64)
+    expected_bar64 = pqtz_grid["bar_times"][64]
+    actual_bar64 = pqtz_cues[4]["timestamp"]
+    print(f"PQTZ Bar 64 Cue: {actual_bar64}s (Exact PQTZ downbeat: {expected_bar64}s, diff: {abs(actual_bar64 - expected_bar64)*1000:.2f} ms)")
+    assert abs(actual_bar64 - expected_bar64) < 0.001, f"PQTZ cue drifted from real bar 64! {actual_bar64} vs {expected_bar64}"
+
+    # Verify manual nudge shifts PQTZ cues cleanly by exact delta (+20ms)
+    nudged_cues = calculate_cue_points(
+        duration=200.0,
+        bpm=pqtz_grid["bpm"],
+        first_beat_offset=pqtz_grid["first_beat_offset"] + 0.020,
+        bar_interval=16,
+        bar_times=pqtz_grid["bar_times"]
+    )
+    assert abs(nudged_cues[4]["timestamp"] - (expected_bar64 + 0.020)) < 0.001, "Manual nudge delta not applied cleanly to PQTZ bars"
+
+    # Verify from_rekordbox_db=True MP3 is NOT double-shifted by MP3 gapless delay on XML export
+    fake_db_mp3 = os.path.join(tempfile.gettempdir(), "rb_db_gapless_test.mp3")
+    lame_tag_db = b"LAME3.100" + bytes(12) + bytes([576 >> 4, (576 & 0xF) << 4, 0])
+    with open(fake_db_mp3, "wb") as f:
+        f.write(b"\xff\xfb\x90\x00" + bytes(32) + b"Info" + bytes(116) + lame_tag_db)
+    db_item = {
+        "file_path": fake_db_mp3,
+        "title": "DB Track",
+        "duration": 200.0,
+        "samplerate": 44100,
+        "bpm": pqtz_grid["bpm"],
+        "first_beat_offset": pqtz_grid["first_beat_offset"],
+        "tempo_nodes": pqtz_grid["tempo_nodes"],
+        "from_rekordbox_db": True,
+        "cue_points": pqtz_cues,
+    }
+    tr_db = ET.fromstring(build_rekordbox_xml([db_item], playlist_name="My RB Playlist")).find("COLLECTION/TRACK")
+    tempos_db = tr_db.findall("TEMPO")
+    assert len(tempos_db) == 2, f"Expected 2 exported TEMPO nodes for dynamic PQTZ grid, got {len(tempos_db)}"
+    assert abs(float(tempos_db[0].attrib["Inizio"]) - 0.100) < 0.001, "Rekordbox DB grid must not get extra MP3 shift"
+    os.remove(fake_db_mp3)
+
+    rb_status = get_rekordbox_db_status()
+    print(f"Local Rekordbox DB status check: available={rb_status['available']}, db_found={rb_status['db_found']}, version={rb_status['version']}")
+    assert rb_status["available"] is True, "pyrekordbox should be importable in test environment"
 
     if os.path.exists(intro_wav):
         os.remove(intro_wav)

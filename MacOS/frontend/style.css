@@ -214,6 +214,18 @@ body {
   background: rgba(0, 210, 255, 0.22);
 }
 
+.btn-rekordbox {
+  background: rgba(255, 145, 0, 0.14);
+  color: var(--accent-orange);
+  border-color: rgba(255, 145, 0, 0.4);
+}
+
+.btn-rekordbox:hover {
+  background: rgba(255, 145, 0, 0.25);
+  border-color: var(--accent-orange);
+  color: #fff;
+}
+
 .btn-danger {
   background: rgba(255, 51, 102, 0.15);
   color: var(--accent-red);
@@ -557,6 +569,183 @@ body {
   font-size: 0.74rem;
   color: var(--accent-green);
   font-weight: 700;
+}
+
+.badge-existing-cues {
+  background: rgba(189, 0, 255, 0.12);
+  border: 1px solid rgba(189, 0, 255, 0.35);
+  padding: 2px 7px;
+  border-radius: 4px;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  color: #e2a4ff;
+}
+
+/* Rekordbox Library Modal */
+.rb-modal-content {
+  max-width: 680px;
+}
+
+.rb-modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.rb-modal-note {
+  font-size: 0.84rem;
+  color: var(--text-muted);
+  line-height: 1.5;
+}
+
+.rb-status-box {
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  font-size: 0.85rem;
+  background: rgba(0, 210, 255, 0.1);
+  border: 1px solid rgba(0, 210, 255, 0.3);
+  color: var(--accent-cyan);
+}
+
+.rb-status-box.error {
+  background: rgba(255, 51, 102, 0.12);
+  border-color: rgba(255, 51, 102, 0.35);
+  color: #ff8aa8;
+}
+
+.rb-status-box.hidden,
+#rbPickerSection.hidden {
+  display: none;
+}
+
+.rb-search-input {
+  width: 100%;
+  background: var(--bg-input);
+  border: 1px solid var(--border-color);
+  color: var(--text-main);
+  padding: 9px 12px;
+  border-radius: var(--radius-sm);
+  font-family: var(--font-sans);
+  font-size: 0.86rem;
+  outline: none;
+  margin-bottom: 10px;
+}
+
+.rb-search-input:focus {
+  border-color: var(--accent-cyan);
+}
+
+.rb-playlist-list {
+  max-height: 290px;
+  overflow-y: auto;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background: var(--bg-input);
+  display: flex;
+  flex-direction: column;
+}
+
+.rb-playlist-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+  cursor: pointer;
+  transition: background 0.15s ease;
+  font-size: 0.86rem;
+}
+
+.rb-playlist-item:last-child {
+  border-bottom: none;
+}
+
+.rb-playlist-item:hover {
+  background: rgba(0, 210, 255, 0.08);
+}
+
+.rb-playlist-item.selected {
+  background: rgba(0, 210, 255, 0.18);
+  border-left: 3px solid var(--accent-cyan);
+  padding-left: 11px;
+}
+
+.rb-playlist-name {
+  font-weight: 600;
+  color: var(--text-main);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.rb-smart-badge {
+  font-size: 0.68rem;
+  font-family: var(--font-mono);
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: rgba(255, 145, 0, 0.16);
+  color: var(--accent-orange);
+  border: 1px solid rgba(255, 145, 0, 0.35);
+}
+
+.rb-playlist-count {
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.rb-options-bar {
+  margin-top: 14px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 14px;
+  padding: 12px 14px;
+  background: rgba(0, 0, 0, 0.22);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+}
+
+.rb-range-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.rb-range-inputs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.rb-range-inputs .input-num-sm {
+  width: 76px;
+  flex: 0 0 auto;
+}
+
+.rb-skip-checkbox {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.83rem;
+  color: var(--text-main);
+  cursor: pointer;
+  user-select: none;
+  padding-bottom: 4px;
+}
+
+.rb-skip-checkbox input {
+  accent-color: var(--accent-cyan);
+  width: 15px;
+  height: 15px;
+  cursor: pointer;
+}
+
+.rb-modal-footer {
+  gap: 10px;
 }
 
 /* Drop Zone */
