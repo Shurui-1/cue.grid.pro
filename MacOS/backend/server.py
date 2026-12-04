@@ -13,16 +13,31 @@ from pydantic import BaseModel
 try:
     from .analyzer import analyze_audio_track, calculate_cue_points, fast_extract_peaks_and_duration
     from .rekordbox_xml import build_rekordbox_xml, save_rekordbox_xml, parse_rekordbox_xml
-    from .rekordbox_db import get_rekordbox_db_status, list_rekordbox_playlists, load_rekordbox_playlist_tracks
+    from .rekordbox_db import (
+        get_rekordbox_db_status,
+        list_rekordbox_playlists,
+        load_rekordbox_playlist_tracks,
+        write_cues_to_rekordbox,
+    )
 except (ImportError, ModuleNotFoundError, ValueError):
     try:
         from backend.analyzer import analyze_audio_track, calculate_cue_points, fast_extract_peaks_and_duration
         from backend.rekordbox_xml import build_rekordbox_xml, save_rekordbox_xml, parse_rekordbox_xml
-        from backend.rekordbox_db import get_rekordbox_db_status, list_rekordbox_playlists, load_rekordbox_playlist_tracks
+        from backend.rekordbox_db import (
+            get_rekordbox_db_status,
+            list_rekordbox_playlists,
+            load_rekordbox_playlist_tracks,
+            write_cues_to_rekordbox,
+        )
     except (ImportError, ModuleNotFoundError, ValueError):
         from analyzer import analyze_audio_track, calculate_cue_points, fast_extract_peaks_and_duration
         from rekordbox_xml import build_rekordbox_xml, save_rekordbox_xml, parse_rekordbox_xml
-        from rekordbox_db import get_rekordbox_db_status, list_rekordbox_playlists, load_rekordbox_playlist_tracks
+        from rekordbox_db import (
+            get_rekordbox_db_status,
+            list_rekordbox_playlists,
+            load_rekordbox_playlist_tracks,
+            write_cues_to_rekordbox,
+        )
 
 app = FastAPI(title="Rekordbox Auto Cue Generator", version="1.0.0")
 
@@ -462,6 +477,44 @@ async def rekordbox_load_playlist_endpoint(req: LoadRekordboxPlaylistRequest):
         raise HTTPException(status_code=404, detail=_err("rbPlaylistNotFound", detail=str(e)))
     except Exception as e:
         raise HTTPException(status_code=500, detail=_err("rbDbReadFailed", detail=str(e)))
+
+
+class WriteRekordboxCuesRequest(BaseModel):
+    tracks: List[dict]
+    write_hot_cues: bool = True
+    write_memory_cues: bool = True
+    existing_mode: str = "skip"  # "skip" | "merge" | "replace"
+    create_backup: bool = True
+
+
+@app.post("/api/rekordbox/write-cues")
+async def rekordbox_write_cues_endpoint(req: WriteRekordboxCuesRequest):
+    """Writes calculated Hot Cues & Memory Cues directly into Rekordbox 6/7 master.db."""
+    if not req.tracks:
+        raise HTTPException(status_code=400, detail=_err("rbWriteInvalid", detail="No tracks provided"))
+    try:
+        result = await asyncio.to_thread(
+            write_cues_to_rekordbox,
+            req.tracks,
+            req.write_hot_cues,
+            req.write_memory_cues,
+            req.existing_mode,
+            req.create_backup,
+        )
+        return result
+    except ImportError as e:
+        raise HTTPException(status_code=503, detail=_err("rbLibNotInstalled", detail=str(e)))
+    except FileNotFoundError as e:
+        raise HTTPException(status_code=404, detail=_err("rbDbNotFound", detail=str(e)))
+    except RuntimeError as e:
+        msg = str(e)
+        if "REKORDBOX_RUNNING" in msg or "Rekordbox is running" in msg:
+            raise HTTPException(status_code=409, detail=_err("rbIsRunning"))
+        raise HTTPException(status_code=500, detail=_err("rbWriteFailed", detail=msg))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=_err("rbWriteInvalid", detail=str(e)))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=_err("rbWriteFailed", detail=str(e)))
 
 
 @app.post("/api/export-xml")

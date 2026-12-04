@@ -43,6 +43,8 @@ const emptyState = document.getElementById('emptyState');
 const tracksCount = document.getElementById('tracksCount');
 const exportCount = document.getElementById('exportCount');
 const btnExportXml = document.getElementById('btnExportXml');
+const btnWriteRekordbox = document.getElementById('btnWriteRekordbox');
+const rbWriteCount = document.getElementById('rbWriteCount');
 const btnClearAll = document.getElementById('btnClearAll');
 const btnApplyAll = document.getElementById('btnApplyAll');
 const customIntervalInput = document.getElementById('customIntervalInput');
@@ -78,6 +80,20 @@ const rbPlaylistList = document.getElementById('rbPlaylistList');
 const rbRangeStart = document.getElementById('rbRangeStart');
 const rbRangeEnd = document.getElementById('rbRangeEnd');
 const chkRbSkipExisting = document.getElementById('chkRbSkipExisting');
+
+// Rekordbox Direct Write Modal Elements
+const rbWriteModal = document.getElementById('rbWriteModal');
+const btnCloseRbWriteModal = document.getElementById('btnCloseRbWriteModal');
+const btnCancelRbWriteModal = document.getElementById('btnCancelRbWriteModal');
+const btnConfirmRbWrite = document.getElementById('btnConfirmRbWrite');
+const btnRecheckRbStatus = document.getElementById('btnRecheckRbStatus');
+const rbWriteStatusBox = document.getElementById('rbWriteStatusBox');
+const rbWriteRecheckRow = document.getElementById('rbWriteRecheckRow');
+const rbWriteOptionsSection = document.getElementById('rbWriteOptionsSection');
+const rbWriteSummary = document.getElementById('rbWriteSummary');
+const chkRbWriteHot = document.getElementById('chkRbWriteHot');
+const chkRbWriteMem = document.getElementById('chkRbWriteMem');
+const rbWriteResultBox = document.getElementById('rbWriteResultBox');
 
 
 // -------------------------------------------------------------
@@ -201,8 +217,19 @@ function setupEventListeners() {
     });
   }
 
-  // Export XML
+  // Export XML & Direct Rekordbox Write
   btnExportXml.addEventListener('click', handleExportXml);
+  if (btnWriteRekordbox) {
+    btnWriteRekordbox.addEventListener('click', openRekordboxWriteModal);
+  }
+  if (rbWriteModal) {
+    const closeRbWrite = () => rbWriteModal.classList.add('hidden');
+    btnCloseRbWriteModal.addEventListener('click', closeRbWrite);
+    btnCancelRbWriteModal.addEventListener('click', closeRbWrite);
+    rbWriteModal.querySelector('.modal-backdrop').addEventListener('click', closeRbWrite);
+    btnRecheckRbStatus.addEventListener('click', () => refreshRekordboxWriteStatus());
+    btnConfirmRbWrite.addEventListener('click', () => executeRekordboxDirectWrite());
+  }
 
   // Clear All Tracks
   btnClearAll.addEventListener('click', () => {
@@ -918,6 +945,8 @@ function renderTracksList() {
   tracksCount.textContent = state.tracks.length;
   exportCount.textContent = state.tracks.length;
   btnExportXml.disabled = state.tracks.length === 0;
+  if (rbWriteCount) rbWriteCount.textContent = state.tracks.length;
+  if (btnWriteRekordbox) btnWriteRekordbox.disabled = state.tracks.length === 0;
   btnClearAll.style.display = state.tracks.length > 0 ? 'inline-flex' : 'none';
 
   if (state.tracks.length === 0) {
@@ -1372,6 +1401,229 @@ function removeTrack(trackId) {
   }
   state.tracks = state.tracks.filter(t => t.id !== trackId);
   renderTracksList();
+}
+
+
+// -------------------------------------------------------------
+// Rekordbox Direct Library Write (No Manual XML Import)
+// -------------------------------------------------------------
+
+function updateRbWriteSummary() {
+  if (!rbWriteSummary) return;
+  let hotTotal = 0;
+  let memTotal = 0;
+  state.tracks.forEach(tr => {
+    (tr.cue_points || []).forEach(c => {
+      if (c.is_hot_cue) hotTotal += 1;
+      if (c.is_memory_cue) memTotal += 1;
+    });
+  });
+  rbWriteSummary.textContent = t('rbWriteSummaryText', {
+    tracks: state.tracks.length,
+    hot: hotTotal,
+    mem: memTotal
+  });
+}
+
+async function openRekordboxWriteModal() {
+  if (state.tracks.length === 0) {
+    alert(t('alertExportNoTracks'));
+    return;
+  }
+  if (!rbWriteModal) return;
+
+  rbWriteModal.classList.remove('hidden');
+  rbWriteResultBox.classList.add('hidden');
+  rbWriteResultBox.innerHTML = '';
+  btnCancelRbWriteModal.textContent = t('rbCancelBtn');
+  btnConfirmRbWrite.textContent = t('rbWriteConfirmBtn');
+  btnConfirmRbWrite.classList.remove('hidden');
+  btnConfirmRbWrite.disabled = true;
+
+  // Sync checkboxes from current export settings
+  if (chkRbWriteHot) chkRbWriteHot.checked = Boolean(state.exportHotCues);
+  if (chkRbWriteMem) chkRbWriteMem.checked = Boolean(state.exportMemoryCues);
+
+  updateRbWriteSummary();
+  await refreshRekordboxWriteStatus();
+}
+
+async function refreshRekordboxWriteStatus() {
+  if (!rbWriteStatusBox) return;
+
+  rbWriteStatusBox.className = 'rb-status-box';
+  rbWriteStatusBox.textContent = t('rbWriteChecking');
+  rbWriteRecheckRow.classList.add('hidden');
+  rbWriteOptionsSection.classList.add('hidden');
+  btnConfirmRbWrite.disabled = true;
+
+  try {
+    const res = await fetch('/api/rekordbox/status');
+    const st = await res.json();
+
+    if (!st.available || !st.db_found) {
+      rbWriteStatusBox.className = 'rb-status-box error';
+      rbWriteStatusBox.textContent = formatServerError({
+        code: st.error_code || 'rbDbOpenFailed',
+        params: { detail: st.detail || '' }
+      });
+      return;
+    }
+
+    if (st.rekordbox_running) {
+      rbWriteStatusBox.className = 'rb-status-box warning';
+      rbWriteStatusBox.textContent = t('rbWriteStatusRunning');
+      rbWriteRecheckRow.classList.remove('hidden');
+      rbWriteOptionsSection.classList.remove('hidden');
+      btnConfirmRbWrite.disabled = true;
+      return;
+    }
+
+    rbWriteStatusBox.className = 'rb-status-box success';
+    rbWriteStatusBox.textContent = t('rbWriteStatusReady', { version: st.version || 'Rekordbox 6/7' });
+    rbWriteOptionsSection.classList.remove('hidden');
+    btnConfirmRbWrite.disabled = false;
+  } catch (err) {
+    rbWriteStatusBox.className = 'rb-status-box error';
+    rbWriteStatusBox.textContent = t('alertConnectionFailed');
+  }
+}
+
+async function executeRekordboxDirectWrite() {
+  const writeHot = Boolean(chkRbWriteHot && chkRbWriteHot.checked);
+  const writeMem = Boolean(chkRbWriteMem && chkRbWriteMem.checked);
+
+  if (!writeHot && !writeMem) {
+    alert(t('rbWriteNeedType'));
+    return;
+  }
+
+  const modeRadio = document.querySelector('input[name="rbWriteMode"]:checked');
+  const existingMode = modeRadio ? modeRadio.value : 'skip';
+
+  if (existingMode === 'replace') {
+    if (!confirm(t('rbWriteConfirmReplace'))) {
+      return;
+    }
+  }
+
+  btnConfirmRbWrite.disabled = true;
+  btnConfirmRbWrite.textContent = t('rbWriteWritingBtn');
+  rbWriteResultBox.classList.add('hidden');
+
+  try {
+    // Strip heavy waveform peak arrays before sending payload
+    const payloadTracks = state.tracks.map(tr => ({
+      rb_content_id: tr.rb_content_id || null,
+      file_path: tr.file_path || '',
+      file_name: tr.file_name || '',
+      title: tr.title || '',
+      cue_points: tr.cue_points || []
+    }));
+
+    const res = await fetch('/api/rekordbox/write-cues', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        tracks: payloadTracks,
+        write_hot_cues: writeHot,
+        write_memory_cues: writeMem,
+        existing_mode: existingMode,
+        create_backup: true
+      })
+    });
+
+    if (!res.ok) {
+      let msg = t('errServerHttp', { status: res.status });
+      let errCode = '';
+      try {
+        const errData = await res.json();
+        if (errData.detail) {
+          errCode = errData.detail.code || '';
+          msg = formatServerError(errData.detail);
+        }
+      } catch (_) {}
+
+      if (errCode === 'rbIsRunning') {
+        rbWriteStatusBox.className = 'rb-status-box warning';
+        rbWriteStatusBox.textContent = msg;
+        rbWriteRecheckRow.classList.remove('hidden');
+        btnConfirmRbWrite.textContent = t('rbWriteConfirmBtn');
+        btnConfirmRbWrite.disabled = true;
+      } else {
+        rbWriteStatusBox.className = 'rb-status-box error';
+        rbWriteStatusBox.textContent = msg;
+        btnConfirmRbWrite.textContent = t('rbWriteConfirmBtn');
+        btnConfirmRbWrite.disabled = false;
+      }
+      return;
+    }
+
+    const result = await res.json();
+
+    // Update existing cue badges on track cards
+    if (result.updated_track_stats) {
+      let changedAny = false;
+      state.tracks.forEach(tr => {
+        if (tr.rb_content_id && result.updated_track_stats[tr.rb_content_id]) {
+          const st = result.updated_track_stats[tr.rb_content_id];
+          tr.existing_hot_cues = st.existing_hot_cues;
+          tr.existing_memory_cues = st.existing_memory_cues;
+          changedAny = true;
+        }
+      });
+      if (changedAny) {
+        renderTracksList();
+      }
+    }
+
+    const heading = (result.tracks_updated > 0 || result.cues_written > 0)
+      ? t('rbWriteResultTitle')
+      : t('rbWriteResultNoChanges');
+
+    const pills = [
+      `<span class="rb-write-stat-pill">${escapeHtml(t('rbWriteStatUpdated', { count: result.tracks_updated || 0 }))}</span>`,
+      `<span class="rb-write-stat-pill">${escapeHtml(t('rbWriteStatWritten', { count: result.cues_written || 0 }))}</span>`
+    ];
+    if (result.cues_removed > 0) {
+      pills.push(`<span class="rb-write-stat-pill">${escapeHtml(t('rbWriteStatRemoved', { count: result.cues_removed }))}</span>`);
+    }
+    if (result.skipped_existing > 0) {
+      pills.push(`<span class="rb-write-stat-pill">${escapeHtml(t('rbWriteStatSkipped', { count: result.skipped_existing }))}</span>`);
+    }
+    if (result.not_found > 0) {
+      pills.push(`<span class="rb-write-stat-pill">${escapeHtml(t('rbWriteStatNotFound', { count: result.not_found }))}</span>`);
+    }
+
+    const backupHtml = result.backup_path
+      ? `<div><strong>${escapeHtml(t('rbWriteBackupSaved'))}</strong><div class="rb-backup-path">${escapeHtml(result.backup_path)}</div></div>`
+      : '';
+
+    const notFoundHtml = (result.not_found > 0 && result.not_found_tracks && result.not_found_tracks.length > 0)
+      ? `<div style="color:#ffd08a;font-size:0.8rem;">${escapeHtml(t('rbWriteNotFoundHint', { names: result.not_found_tracks.join(', ') }))}</div>`
+      : '';
+
+    const tipHtml = result.tracks_updated > 0
+      ? `<div style="font-weight:600;color:#fff;">${escapeHtml(t('rbWriteOpenTip'))}</div>`
+      : '';
+
+    rbWriteResultBox.innerHTML = `
+      <h4>✓ ${escapeHtml(heading)}</h4>
+      <div class="rb-write-stats">${pills.join('')}</div>
+      ${backupHtml}
+      ${notFoundHtml}
+      ${tipHtml}
+    `;
+    rbWriteResultBox.classList.remove('hidden');
+    rbWriteOptionsSection.classList.add('hidden');
+    btnConfirmRbWrite.classList.add('hidden');
+    btnCancelRbWriteModal.textContent = t('rbWriteDoneBtn');
+  } catch (err) {
+    rbWriteStatusBox.className = 'rb-status-box error';
+    rbWriteStatusBox.textContent = t('alertConnectionFailed');
+    btnConfirmRbWrite.textContent = t('rbWriteConfirmBtn');
+    btnConfirmRbWrite.disabled = false;
+  }
 }
 
 

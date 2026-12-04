@@ -11,11 +11,23 @@ if PROJ_DIR not in sys.path:
 try:
     from backend.analyzer import analyze_audio_track, calculate_cue_points, fast_extract_peaks_and_duration
     from backend.rekordbox_xml import build_rekordbox_xml, path_to_rekordbox_url, parse_rekordbox_xml, rekordbox_url_to_path, mp3_gapless_offset_sec
-    from backend.rekordbox_db import extract_grid_from_pqtz, get_rekordbox_db_status
+    from backend.rekordbox_db import (
+        extract_grid_from_pqtz,
+        get_rekordbox_db_status,
+        hot_cue_index_to_kind,
+        rgb_to_rekordbox_color_index,
+        write_cues_to_rekordbox,
+    )
 except ImportError:
     from app.analyzer import analyze_audio_track, calculate_cue_points, fast_extract_peaks_and_duration
     from app.rekordbox_xml import build_rekordbox_xml, path_to_rekordbox_url, parse_rekordbox_xml, rekordbox_url_to_path, mp3_gapless_offset_sec
-    from app.rekordbox_db import extract_grid_from_pqtz, get_rekordbox_db_status
+    from app.rekordbox_db import (
+        extract_grid_from_pqtz,
+        get_rekordbox_db_status,
+        hot_cue_index_to_kind,
+        rgb_to_rekordbox_color_index,
+        write_cues_to_rekordbox,
+    )
 
 import tempfile
 
@@ -540,6 +552,111 @@ def run_tests():
     rb_status = get_rekordbox_db_status()
     print(f"Local Rekordbox DB status check: available={rb_status['available']}, db_found={rb_status['db_found']}, version={rb_status['version']}")
     assert rb_status["available"] is True, "pyrekordbox should be importable in test environment"
+
+    print("\n=== 6i. Testing Direct Write to Rekordbox master.db (Skip, Merge, Replace, Backup & USN) ===")
+    assert hot_cue_index_to_kind(0) == 1
+    assert hot_cue_index_to_kind(2) == 3
+    assert hot_cue_index_to_kind(3) == 5, "Hot Cue D must skip Kind=4 (reserved for Memory Loop)"
+    assert hot_cue_index_to_kind(7) == 9
+    assert hot_cue_index_to_kind(15) == 17
+    assert rgb_to_rekordbox_color_index({"r": 255, "g": 0, "b": 0}) == 42
+    assert rgb_to_rekordbox_color_index({"r": 0, "g": 230, "b": 118}) == 21
+    assert rgb_to_rekordbox_color_index({"r": 41, "g": 121, "b": 255}) == 1
+
+    import json as _json
+    import shutil as _shutil
+    import sqlite3 as _sqlite3
+    from pyrekordbox import MasterDatabase as _MasterDatabase
+    from pyrekordbox.masterdb import models as _rb_models
+
+    tmp_rb_dir = tempfile.mkdtemp(prefix="cuegrid_rb_test_")
+    tmp_rb_db_path = os.path.join(tmp_rb_dir, "master.db")
+    try:
+        # Build minimal Rekordbox-compatible SQLite schema (all non-PK columns nullable as in real master.db)
+        _conn = _sqlite3.connect(tmp_rb_db_path)
+        for _model in (_rb_models.AgentRegistry, _rb_models.DjmdContent, _rb_models.DjmdCue, _rb_models.ContentCue):
+            _cols = []
+            for _c in _model.__table__.columns:
+                _sql_type = "INTEGER" if "INT" in str(_c.type).upper() else "TEXT"
+                _col_def = f'"{_c.name}" {_sql_type}'
+                if _c.primary_key:
+                    _col_def += " PRIMARY KEY"
+                _cols.append(_col_def)
+            _conn.execute(f'CREATE TABLE "{_model.__tablename__}" ({", ".join(_cols)})')
+        _conn.commit()
+        _conn.close()
+
+        db = _MasterDatabase(path=tmp_rb_db_path, db_dir=tmp_rb_dir, unlock=False, autocommit=False)
+        try:
+            # Seed required localUpdateCount registry entry and 2 test tracks
+            import datetime as _dt
+            _now = _dt.datetime.now()
+            db.session.add(_rb_models.AgentRegistry(registry_id="localUpdateCount", int_1=100, date_1=_now, date_2=_now))
+            t1 = _rb_models.DjmdContent.create(
+                ID="1001", Title="Track One", FolderPath="/Music/track1.mp3", UUID="uuid-track-1"
+            )
+            t2 = _rb_models.DjmdContent.create(
+                ID="1002", Title="Track Two", FolderPath="/Music/track2.mp3", UUID="uuid-track-2"
+            )
+            db.session.add_all([t1, t2])
+            # Give Track Two an existing Hot Cue A (Kind=1) + companion ContentCue cache row
+            old_cue = _rb_models.DjmdCue.create(
+                ID="5001", ContentID="1002", InMsec=1000, OutMsec=-1, Kind=1, Color=-1, ColorTableIndex=42,
+                Comment="Old A", ContentUUID="uuid-track-2", UUID="uuid-cue-old"
+            )
+            cc_row = _rb_models.ContentCue.create(
+                ID="9001", ContentID="1002", Cues=_json.dumps([{"ID": "5001", "InMsec": 1000, "Kind": 1, "Comment": "Old A"}]),
+                rb_cue_count=1, UUID="uuid-cc-2"
+            )
+            db.session.add_all([old_cue, cc_row])
+            db.session.commit()
+
+            sample_cues = calculate_cue_points(
+                duration=120.0, bpm=128.0, first_beat_offset=0.1, bar_interval=16,
+                cue_mode="both", max_hot_cues=4, max_memory_cues=4
+            )
+            payload = [
+                {"rb_content_id": "1001", "file_path": "/Music/track1.mp3", "title": "Track One", "cue_points": sample_cues},
+                {"rb_content_id": "1002", "file_path": "/Music/track2.mp3", "title": "Track Two", "cue_points": sample_cues},
+                {"rb_content_id": None, "file_path": "/Music/missing.mp3", "title": "Missing", "cue_points": sample_cues},
+            ]
+
+            # 1) SKIP mode: writes Track One (4 hot + 4 mem = 8 cues), skips Track Two, reports Missing as not_found
+            res_skip = write_cues_to_rekordbox(payload, write_hot_cues=True, write_memory_cues=True, existing_mode="skip", create_backup=True, db_override=db)
+            assert res_skip["tracks_updated"] == 1, f"Expected 1 updated in skip mode, got {res_skip}"
+            assert res_skip["cues_written"] == 8, f"Expected 8 cues written, got {res_skip['cues_written']}"
+            assert res_skip["skipped_existing"] == 1
+            assert res_skip["not_found"] == 1
+            assert res_skip["backup_path"] and os.path.isfile(res_skip["backup_path"]), "Backup master.db must be created!"
+            assert db.get_local_usn() > 100, "localUpdateCount USN must increment on commit!"
+
+            t1_cues = db.get_cue(ContentID="1001").all()
+            t1_hot_kinds = sorted(c.Kind for c in t1_cues if c.Kind > 0)
+            assert t1_hot_kinds == [1, 2, 3, 5], f"Expected Hot Cue kinds [1, 2, 3, 5], got {t1_hot_kinds}"
+            assert all(c.OutMsec == -1 and c.Color == -1 for c in t1_cues), "OutMsec and Color must be -1"
+
+            # 2) MERGE mode on Track Two: keeps Old A (Kind=1), fills B, C, D (Kinds 2, 3, 5) + 4 Memory Cues = 7 new cues
+            res_merge = write_cues_to_rekordbox([payload[1]], write_hot_cues=True, write_memory_cues=True, existing_mode="merge", create_backup=False, db_override=db)
+            assert res_merge["tracks_updated"] == 1
+            assert res_merge["cues_written"] == 7, f"Merge mode should add 3 free hot + 4 mem = 7, got {res_merge}"
+            t2_cues = db.get_cue(ContentID="1002").all()
+            assert any(c.Comment == "Old A" and c.Kind == 1 for c in t2_cues), "Merge mode must keep existing Hot Cue A!"
+            cc_after_merge = db.get_content_cue(ContentID="1002").first()
+            assert cc_after_merge.rb_cue_count == len(t2_cues), "ContentCue cache count must stay in sync!"
+
+            # 3) REPLACE mode on Track Two: removes all 8 existing cues and writes 8 fresh cues
+            res_rep = write_cues_to_rekordbox([payload[1]], write_hot_cues=True, write_memory_cues=True, existing_mode="replace", create_backup=False, db_override=db)
+            assert res_rep["tracks_updated"] == 1
+            assert res_rep["cues_removed"] == 8
+            assert res_rep["cues_written"] == 8
+            t2_after_rep = db.get_cue(ContentID="1002").all()
+            assert len(t2_after_rep) == 8
+            assert not any(c.Comment == "Old A" for c in t2_after_rep), "Replace mode must remove old cues!"
+            print(f"Direct DB Write OK: skip={res_skip['cues_written']} cues + backup, merge=+{res_merge['cues_written']}, replace=-{res_rep['cues_removed']}/+{res_rep['cues_written']}, USN={db.get_local_usn()}")
+        finally:
+            db.close()
+    finally:
+        _shutil.rmtree(tmp_rb_dir, ignore_errors=True)
 
     if os.path.exists(intro_wav):
         os.remove(intro_wav)

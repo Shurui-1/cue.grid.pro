@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>CueGrid Pro — Rekordbox Auto Cue Generator</title>
   <link rel="icon" type="image/png" href="/static/icon.png">
-  <link rel="stylesheet" href="/static/style.css?v=5">
+  <link rel="stylesheet" href="/static/style.css?v=6">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet">
@@ -39,6 +39,12 @@
           <circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/>
         </svg>
         <span data-i18n="btnGuide">Rekordbox Guide</span>
+      </button>
+      <button id="btnWriteRekordbox" class="btn btn-rekordbox" disabled data-i18n-title="btnWriteRekordboxTitle" title="Write calculated cues directly into your local Rekordbox 6/7 library (requires Rekordbox to be closed; creates an automatic backup)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="icon-sm">
+          <ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/>
+        </svg>
+        <span data-i18n="btnWriteRekordboxPrefix">Write to Rekordbox</span> (<span id="rbWriteCount">0</span>)
       </button>
       <button id="btnExportXml" class="btn btn-primary" disabled>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="icon-sm">
@@ -391,7 +397,76 @@
     </div>
   </div>
 
-  <script src="/static/i18n.js?v=5"></script>
-  <script src="/static/app.js?v=5"></script>
+  <!-- Write Directly to Rekordbox Library Modal -->
+  <div id="rbWriteModal" class="modal hidden">
+    <div class="modal-backdrop"></div>
+    <div class="modal-content rb-modal-content">
+      <div class="modal-header">
+        <h3 data-i18n="rbWriteModalTitle">Write Cues Directly to Rekordbox Library</h3>
+        <button id="btnCloseRbWriteModal" class="btn-close">&times;</button>
+      </div>
+      <div class="modal-body rb-modal-body">
+        <p class="rb-modal-note" data-i18n="rbWriteModalNote">
+          Writes your calculated Hot Cues and Memory Cues directly into Rekordbox 6/7 (master.db) with no XML import needed. Rekordbox must be completely closed, and an automatic backup of master.db is created first.
+        </p>
+
+        <div id="rbWriteStatusBox" class="rb-status-box"></div>
+
+        <div id="rbWriteRecheckRow" class="rb-recheck-row hidden">
+          <button type="button" id="btnRecheckRbStatus" class="btn btn-secondary btn-sm" data-i18n="rbWriteRecheckBtn">Re-check Rekordbox Status</button>
+        </div>
+
+        <div id="rbWriteOptionsSection" class="hidden">
+          <div id="rbWriteSummary" class="rb-write-summary"></div>
+
+          <div class="rb-write-section-title" data-i18n="rbWriteTypesLabel">Cue types to write:</div>
+          <div class="rb-write-checks">
+            <label class="rb-skip-checkbox">
+              <input type="checkbox" id="chkRbWriteHot" checked>
+              <span data-i18n="rbWriteHotLabel">Hot Cues (A–H / A–P)</span>
+            </label>
+            <label class="rb-skip-checkbox">
+              <input type="checkbox" id="chkRbWriteMem" checked>
+              <span data-i18n="rbWriteMemLabel">Memory Cues</span>
+            </label>
+          </div>
+
+          <div class="rb-write-section-title" data-i18n="rbWriteModeLabel">If a track already has cues in Rekordbox:</div>
+          <div class="rb-mode-cards">
+            <label class="rb-mode-card">
+              <input type="radio" name="rbWriteMode" value="skip" checked>
+              <div>
+                <strong data-i18n="rbWriteModeSkipTitle">Skip tracks with existing cues (Recommended)</strong>
+                <span data-i18n="rbWriteModeSkipDesc">Leaves tracks that already have cues completely untouched.</span>
+              </div>
+            </label>
+            <label class="rb-mode-card">
+              <input type="radio" name="rbWriteMode" value="merge">
+              <div>
+                <strong data-i18n="rbWriteModeMergeTitle">Fill empty slots only (Merge)</strong>
+                <span data-i18n="rbWriteModeMergeDesc">Keeps all existing cues and only adds new cues to unused pads / timestamps.</span>
+              </div>
+            </label>
+            <label class="rb-mode-card rb-mode-card-warn">
+              <input type="radio" name="rbWriteMode" value="replace">
+              <div>
+                <strong data-i18n="rbWriteModeReplaceTitle">Replace existing cues</strong>
+                <span data-i18n="rbWriteModeReplaceDesc">Deletes existing cues of the selected types on matched tracks and writes the new cues.</span>
+              </div>
+            </label>
+          </div>
+        </div>
+
+        <div id="rbWriteResultBox" class="rb-write-result hidden"></div>
+      </div>
+      <div class="modal-footer rb-modal-footer">
+        <button id="btnCancelRbWriteModal" class="btn btn-secondary" data-i18n="rbCancelBtn">Cancel</button>
+        <button id="btnConfirmRbWrite" class="btn btn-rekordbox" disabled data-i18n="rbWriteConfirmBtn">Backup &amp; Write Cues</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/static/i18n.js?v=6"></script>
+  <script src="/static/app.js?v=6"></script>
 </body>
 </html>

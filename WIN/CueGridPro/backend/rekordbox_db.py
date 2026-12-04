@@ -1,18 +1,82 @@
 """
-Rekordbox 6/7 Local Library Reader (Read-Only via pyrekordbox).
+Rekordbox 6/7 Local Library Reader & Direct Cue Writer (via pyrekordbox).
 
 Reads playlists, track metadata, existing cue counts, and exact per-beat PQTZ
-beatgrids from Rekordbox's encrypted master.db and ANLZ files without requiring
-a manual XML export first.
+beatgrids from Rekordbox's encrypted master.db and ANLZ files, and optionally
+writes generated Hot Cues / Memory Cues directly back into master.db with
+mandatory Rekordbox-closed verification and automatic timestamped backup.
 """
 
+import datetime
+import json
 import os
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+import shutil
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
+from uuid import uuid4
 
 
-# Rekordbox DjmdCue.Kind values: 0 = Memory Cue, 1..3 and 5..9 = Hot Cues A..H (4 is skipped)
-HOT_CUE_KINDS = {1, 2, 3, 5, 6, 7, 8, 9}
+# Rekordbox DjmdCue.Kind values:
+#   0      = Memory Cue
+#   1..3   = Hot Cues A..C
+#   4      = Memory Loop / Reserved (skipped for Hot Cues)
+#   5..9   = Hot Cues D..H
+#   10..17 = Hot Cues I..P (Rekordbox 7 16-pad bank 2)
+HOT_CUE_KINDS = {1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17}
 MEMORY_CUE_KIND = 0
+
+
+# Verified Pioneer Rekordbox DjmdCue.ColorTableIndex palette
+# (from Deep Symmetry Beat Link / PCO2 specification).
+REKORDBOX_CUE_COLOR_TABLE: List[Tuple[int, int, int, int]] = [
+    # (ColorTableIndex, R, G, B)
+    (1,  0x30, 0x5A, 0xFF),  # Blue
+    (2,  0x50, 0x73, 0xFF),  # Light Blue
+    (8,  0x45, 0xAC, 0xDB),  # Sky / Cyan
+    (13, 0x20, 0xAA, 0xA0),  # Teal / Cyan
+    (21, 0x3C, 0xEB, 0x50),  # Green (standard hot cue green)
+    (30, 0xB4, 0xBE, 0x04),  # Lime
+    (32, 0xC3, 0xAF, 0x04),  # Yellow
+    (33, 0xE1, 0xAA, 0x00),  # Gold / Yellow
+    (34, 0xFF, 0xA0, 0x00),  # Amber
+    (36, 0xFF, 0x8C, 0x00),  # Orange
+    (37, 0xFF, 0x75, 0x00),  # Deep Orange
+    (42, 0xE6, 0x28, 0x28),  # Red
+    (45, 0xFF, 0x12, 0x7B),  # Pink / Crimson
+    (49, 0xDE, 0x44, 0xCF),  # Orchid / Magenta
+    (53, 0xE6, 0x00, 0xFF),  # Purple / Violet
+    (62, 0x64, 0x73, 0xFF),  # Indigo
+]
+
+
+def hot_cue_index_to_kind(slot_index: int) -> int:
+    """Maps 0-based hot cue slot (0=A .. 7=H .. 15=P) to Rekordbox DjmdCue.Kind."""
+    if slot_index < 0:
+        return MEMORY_CUE_KIND
+    if slot_index <= 2:
+        return slot_index + 1  # A=1, B=2, C=3
+    return slot_index + 2      # D=5, E=6, F=7, G=8, H=9, I=10 .. P=17
+
+
+def rgb_to_rekordbox_color_index(color: Optional[Dict[str, Any]]) -> int:
+    """Maps an {r, g, b} dict to the closest Pioneer Rekordbox ColorTableIndex."""
+    if not isinstance(color, dict):
+        return 21  # Standard Rekordbox green
+    try:
+        r = int(color.get("r", 60))
+        g = int(color.get("g", 235))
+        b = int(color.get("b", 80))
+    except (TypeError, ValueError):
+        return 21
+
+    best_idx = 21
+    best_dist = float("inf")
+    for idx, cr, cg, cb in REKORDBOX_CUE_COLOR_TABLE:
+        dist = (r - cr) ** 2 + (g - cg) ** 2 + (b - cb) ** 2
+        if dist < best_dist:
+            best_dist = dist
+            best_idx = idx
+    return best_idx
 
 
 def _try_import_pyrekordbox():
@@ -22,6 +86,32 @@ def _try_import_pyrekordbox():
         return pyrekordbox, None
     except Exception as e:
         return None, str(e)
+
+
+def is_rekordbox_running() -> bool:
+    """Returns True if the Rekordbox desktop application process is currently running."""
+    prb, _ = _try_import_pyrekordbox()
+    if prb is not None:
+        try:
+            from pyrekordbox.utils import get_rekordbox_pid  # type: ignore
+            if get_rekordbox_pid():
+                return True
+        except Exception:
+            pass
+
+    try:
+        import psutil  # type: ignore
+        for proc in psutil.process_iter(["name"]):
+            try:
+                name = (proc.info.get("name") or "").strip().lower()
+                base = os.path.splitext(name)[0]
+                if base == "rekordbox":
+                    return True
+            except (psutil.AccessDenied, psutil.NoSuchProcess):
+                continue
+    except Exception:
+        pass
+    return False
 
 
 def extract_grid_from_pqtz(
@@ -92,7 +182,7 @@ def extract_grid_from_pqtz(
 
 
 def _open_master_db():
-    """Opens pyrekordbox.MasterDatabase in read-only fashion (autocommit=False)."""
+    """Opens pyrekordbox.MasterDatabase with autocommit=False."""
     prb, err = _try_import_pyrekordbox()
     if prb is None:
         raise ImportError(f"pyrekordbox is not installed: {err}")
@@ -102,13 +192,40 @@ def _open_master_db():
     return db_cls(autocommit=False)
 
 
+def backup_rekordbox_db(db_path: Path) -> str:
+    """
+    Creates a timestamped backup of master.db (plus -wal/-shm sidecars if present)
+    inside `<db_directory>/cuegrid_backups/`.
+    """
+    backup_dir = db_path.parent / "cuegrid_backups"
+    backup_dir.mkdir(parents=True, exist_ok=True)
+    ts = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+    backup_file = backup_dir / f"master_backup_{ts}.db"
+
+    # Ensure unique filename if two writes happen within the same second
+    counter = 1
+    while backup_file.exists():
+        backup_file = backup_dir / f"master_backup_{ts}_{counter}.db"
+        counter += 1
+
+    shutil.copy2(str(db_path), str(backup_file))
+    for suffix in ("-wal", "-shm"):
+        aux = Path(str(db_path) + suffix)
+        if aux.exists():
+            shutil.copy2(str(aux), str(backup_file) + suffix)
+
+    return str(backup_file)
+
+
 def get_rekordbox_db_status() -> Dict[str, Any]:
-    """Checks whether pyrekordbox is installed and a local Rekordbox 6/7 master.db exists."""
+    """Checks whether pyrekordbox is installed, master.db exists, and Rekordbox is running."""
+    running = is_rekordbox_running()
     prb, err = _try_import_pyrekordbox()
     if prb is None:
         return {
             "available": False,
             "db_found": False,
+            "rekordbox_running": running,
             "version": None,
             "error_code": "rbLibNotInstalled",
             "detail": err or "pyrekordbox not installed",
@@ -131,6 +248,7 @@ def get_rekordbox_db_status() -> Dict[str, Any]:
         return {
             "available": True,
             "db_found": True,
+            "rekordbox_running": running,
             "version": version or "Rekordbox 6/7",
             "error_code": None,
             "detail": "",
@@ -139,6 +257,7 @@ def get_rekordbox_db_status() -> Dict[str, Any]:
         return {
             "available": True,
             "db_found": False,
+            "rekordbox_running": running,
             "version": None,
             "error_code": "rbDbNotFound",
             "detail": str(e),
@@ -147,6 +266,7 @@ def get_rekordbox_db_status() -> Dict[str, Any]:
         return {
             "available": True,
             "db_found": False,
+            "rekordbox_running": running,
             "version": version,
             "error_code": "rbDbOpenFailed",
             "detail": str(e),
@@ -374,6 +494,7 @@ def load_rekordbox_playlist_tracks(
             first_beat_offset = pqtz_grid["first_beat_offset"] if has_pqtz else 0.0
 
             tracks.append({
+                "rb_content_id": str(content.ID),
                 "file_path": local_path,
                 "file_name": file_name,
                 "title": title,
@@ -406,3 +527,323 @@ def load_rekordbox_playlist_tracks(
             db.close()
         except Exception:
             pass
+
+
+def _generate_unique_cue_id(db, model_cls, used_ids: Set[str]) -> str:
+    """Generates a unique 28-bit string ID not present in the table or current batch."""
+    for _ in range(10000):
+        cand = str(db.generate_unused_id(model_cls))
+        if cand not in used_ids:
+            # Double-check string match in DB as well
+            exists = db.query(model_cls.ID).filter(model_cls.ID == cand).first()
+            if exists is None:
+                used_ids.add(cand)
+                return cand
+    raise ValueError("Could not generate unique DjmdCue ID")
+
+
+def _sync_content_cue_cache(db, content_id: str, active_cues: List[Any], now: datetime.datetime) -> None:
+    """
+    If Rekordbox's companion `contentCue` table already has a row for this track,
+    synchronizes its JSON `Cues` array and `rb_cue_count` to match the updated
+    `djmdCue` rows without changing the existing JSON key schema.
+    """
+    try:
+        cc_rows = db.get_content_cue(ContentID=content_id).all()
+    except Exception:
+        return
+
+    if not cc_rows:
+        return
+
+    cc = cc_rows[0]
+    if getattr(cc, "rb_local_deleted", 0):
+        return
+
+    # Inspect existing JSON key names if present
+    template_keys: Optional[List[str]] = None
+    raw_cues = getattr(cc, "Cues", None)
+    if raw_cues:
+        try:
+            parsed = json.loads(raw_cues)
+            if isinstance(parsed, list) and parsed and isinstance(parsed[0], dict):
+                template_keys = list(parsed[0].keys())
+        except Exception:
+            template_keys = None
+
+    if template_keys is None:
+        template_keys = [
+            "ID", "ContentID", "InMsec", "InFrame", "InMpegFrame", "InMpegAbs",
+            "OutMsec", "OutFrame", "OutMpegFrame", "OutMpegAbs", "Kind",
+            "Color", "ColorTableIndex", "ActiveLoop", "Comment", "BeatLoopSize",
+            "CueMicrosec", "InPointSeekInfo", "OutPointSeekInfo", "ContentUUID",
+            "UUID",
+        ]
+
+    # Case-insensitive attribute lookup on DjmdCue
+    attr_map = {k.lower(): k for k in [
+        "ID", "ContentID", "InMsec", "InFrame", "InMpegFrame", "InMpegAbs",
+        "OutMsec", "OutFrame", "OutMpegFrame", "OutMpegAbs", "Kind",
+        "Color", "ColorTableIndex", "ActiveLoop", "Comment", "BeatLoopSize",
+        "CueMicrosec", "InPointSeekInfo", "OutPointSeekInfo", "ContentUUID",
+        "UUID",
+    ]}
+
+    serialized: List[Dict[str, Any]] = []
+    for cue in active_cues:
+        entry: Dict[str, Any] = {}
+        for key in template_keys:
+            attr_name = attr_map.get(key.lower(), key)
+            entry[key] = getattr(cue, attr_name, None)
+        serialized.append(entry)
+
+    cc.Cues = json.dumps(serialized, ensure_ascii=False)
+    cc.rb_cue_count = len(serialized)
+    cc.updated_at = now
+
+
+def write_cues_to_rekordbox(
+    tracks: List[Dict[str, Any]],
+    write_hot_cues: bool = True,
+    write_memory_cues: bool = True,
+    existing_mode: str = "skip",
+    create_backup: bool = True,
+    db_override=None,
+) -> Dict[str, Any]:
+    """
+    Writes generated Hot Cues and/or Memory Cues directly into Rekordbox 6/7's
+    local encrypted `master.db` (`djmdCue` table).
+
+    Safety guarantees:
+    1. Refuses to write if Rekordbox is currently running (unless `db_override` is used in tests).
+    2. Creates a timestamped backup of `master.db` in `<db_dir>/cuegrid_backups/` before any edits.
+    3. Executes all changes inside a single transaction with automatic `rb_local_usn` /
+       `localUpdateCount` increment via `db.commit(autoinc=True)`, rolling back on any error.
+
+    Parameters:
+    - tracks: List of track dicts (containing `cue_points` and `rb_content_id` and/or `file_path`).
+    - write_hot_cues: Whether to write Hot Cues (A–H / A–P).
+    - write_memory_cues: Whether to write Memory Cues (Kind=0).
+    - existing_mode:
+        * "skip"    — Skip any track that already has cues of the selected type(s) (safest).
+        * "merge"   — Keep existing cues; only fill unoccupied Hot Cue slots and non-overlapping Memory Cue times.
+        * "replace" — Delete existing cues of the selected type(s) on matched tracks and write new ones.
+    - create_backup: Create a timestamped backup of `master.db` before modifying.
+    - db_override: Optional open `MasterDatabase` instance (used by automated tests).
+    """
+    if not write_hot_cues and not write_memory_cues:
+        raise ValueError("At least one of write_hot_cues or write_memory_cues must be enabled.")
+    if existing_mode not in ("skip", "merge", "replace"):
+        raise ValueError(f"Unsupported existing_mode: {existing_mode}")
+    if not tracks:
+        raise ValueError("No tracks provided to write.")
+
+    if db_override is None and is_rekordbox_running():
+        raise RuntimeError("REKORDBOX_RUNNING")
+
+    prb, err = _try_import_pyrekordbox()
+    if prb is None:
+        raise ImportError(f"pyrekordbox is not installed: {err}")
+
+    from pyrekordbox.masterdb import models as rb_models  # type: ignore
+    DjmdCue = rb_models.DjmdCue
+
+    owns_db = db_override is None
+    db = db_override if db_override is not None else _open_master_db()
+
+    backup_path: Optional[str] = None
+    try:
+        # 1. Create a timestamped backup of master.db BEFORE any database writes
+        if create_backup:
+            db_file = getattr(db.engine.url, "database", None)
+            if db_file and os.path.isfile(str(db_file)):
+                backup_path = backup_rekordbox_db(Path(str(db_file)))
+
+        used_cue_ids: Set[str] = set()
+        tracks_updated = 0
+        cues_written = 0
+        cues_removed = 0
+        skipped_existing = 0
+        not_found = 0
+        not_found_tracks: List[str] = []
+        updated_track_stats: Dict[str, Dict[str, int]] = {}
+        now = datetime.datetime.now()
+
+        for track in tracks:
+            rb_id = track.get("rb_content_id")
+            file_path = str(track.get("file_path") or "")
+            title = str(track.get("title") or track.get("file_name") or os.path.basename(file_path) or "Track")
+
+            # Match track in master.db strictly by ID first, then exact path
+            content = None
+            if rb_id:
+                content = db.get_content(ID=str(rb_id))
+            if content is None and file_path:
+                try:
+                    content = db.get_content(FolderPath=file_path).first()
+                except Exception:
+                    content = None
+
+            if content is None or getattr(content, "rb_local_deleted", 0):
+                not_found += 1
+                if len(not_found_tracks) < 10:
+                    not_found_tracks.append(title)
+                continue
+
+            # Build desired cue rows from the track's current cue_points
+            desired_hot: List[Tuple[int, int, str, int]] = []
+            desired_mem: List[Tuple[int, int, str, int]] = []
+            seen_hot_kinds: Set[int] = set()
+
+            for cue in (track.get("cue_points") or []):
+                try:
+                    ts = float(cue.get("timestamp", 0.0))
+                except (TypeError, ValueError):
+                    continue
+                in_msec = max(0, int(round(ts * 1000.0)))
+                comment = str(cue.get("name", "") or "")
+
+                if write_hot_cues and cue.get("is_hot_cue"):
+                    try:
+                        slot = int(cue.get("hot_cue_num", -1))
+                    except (TypeError, ValueError):
+                        slot = -1
+                    if 0 <= slot <= 15:
+                        kind = hot_cue_index_to_kind(slot)
+                        if kind not in seen_hot_kinds:
+                            seen_hot_kinds.add(kind)
+                            cti = rgb_to_rekordbox_color_index(cue.get("color"))
+                            desired_hot.append((kind, in_msec, comment, cti))
+
+                if write_memory_cues and cue.get("is_memory_cue"):
+                    desired_mem.append((MEMORY_CUE_KIND, in_msec, comment, 0))
+
+            if not desired_hot and not desired_mem:
+                continue
+
+            # Query existing non-deleted cues for this content row
+            existing_cues = [
+                c for c in db.get_cue(ContentID=content.ID).all()
+                if not getattr(c, "rb_local_deleted", 0)
+            ]
+            existing_hot = [c for c in existing_cues if getattr(c, "Kind", None) in HOT_CUE_KINDS]
+            existing_mem = [c for c in existing_cues if getattr(c, "Kind", None) == MEMORY_CUE_KIND]
+            other_cues = [
+                c for c in existing_cues
+                if getattr(c, "Kind", None) not in HOT_CUE_KINDS
+                and getattr(c, "Kind", None) != MEMORY_CUE_KIND
+            ]
+
+            if existing_mode == "skip":
+                has_conflict = (write_hot_cues and len(existing_hot) > 0) or (
+                    write_memory_cues and len(existing_mem) > 0
+                )
+                if has_conflict:
+                    skipped_existing += 1
+                    continue
+
+            kept_hot = list(existing_hot)
+            kept_mem = list(existing_mem)
+            removed_here = 0
+
+            if existing_mode == "replace":
+                if write_hot_cues and existing_hot:
+                    for old_c in existing_hot:
+                        db.delete(old_c)
+                        removed_here += 1
+                    kept_hot = []
+                if write_memory_cues and existing_mem:
+                    for old_c in existing_mem:
+                        db.delete(old_c)
+                        removed_here += 1
+                    kept_mem = []
+            elif existing_mode == "merge":
+                occupied_kinds = {int(c.Kind) for c in existing_hot if c.Kind is not None}
+                desired_hot = [item for item in desired_hot if item[0] not in occupied_kinds]
+                existing_mem_ms = [int(c.InMsec or 0) for c in existing_mem]
+                desired_mem = [
+                    item for item in desired_mem
+                    if all(abs(item[1] - em) > 100 for em in existing_mem_ms)
+                ]
+
+            to_insert = desired_hot + desired_mem
+            if not to_insert and removed_here == 0:
+                skipped_existing += 1
+                continue
+
+            newly_added: List[Any] = []
+            for kind, in_msec, comment, color_table_index in to_insert:
+                cue_id = _generate_unique_cue_id(db, DjmdCue, used_cue_ids)
+                cue_row = DjmdCue.create(
+                    ID=cue_id,
+                    ContentID=str(content.ID),
+                    InMsec=in_msec,
+                    InFrame=None,
+                    InMpegFrame=None,
+                    InMpegAbs=None,
+                    OutMsec=-1,
+                    OutFrame=None,
+                    OutMpegFrame=None,
+                    OutMpegAbs=None,
+                    Kind=kind,
+                    Color=-1,
+                    ColorTableIndex=color_table_index,
+                    ActiveLoop=0,
+                    Comment=comment,
+                    BeatLoopSize=0,
+                    CueMicrosec=0,
+                    InPointSeekInfo=None,
+                    OutPointSeekInfo=None,
+                    ContentUUID=getattr(content, "UUID", None),
+                    UUID=str(uuid4()),
+                    rb_data_status=0,
+                    rb_local_data_status=0,
+                    rb_local_deleted=0,
+                    rb_local_synced=0,
+                    created_at=now,
+                    updated_at=now,
+                )
+                db.add(cue_row)
+                newly_added.append(cue_row)
+
+            cues_written += len(newly_added)
+            cues_removed += removed_here
+            tracks_updated += 1
+
+            # Update parent content timestamp & optional contentCue mirror
+            content.updated_at = now
+            final_active_cues = other_cues + kept_hot + kept_mem + newly_added
+            _sync_content_cue_cache(db, str(content.ID), final_active_cues, now)
+
+            final_hot = sum(1 for c in final_active_cues if getattr(c, "Kind", None) in HOT_CUE_KINDS)
+            final_mem = sum(1 for c in final_active_cues if getattr(c, "Kind", None) == MEMORY_CUE_KIND)
+            updated_track_stats[str(content.ID)] = {
+                "existing_hot_cues": final_hot,
+                "existing_memory_cues": final_mem,
+            }
+
+        if tracks_updated > 0 or cues_removed > 0:
+            db.commit(autoinc=True)
+
+        return {
+            "tracks_updated": tracks_updated,
+            "cues_written": cues_written,
+            "cues_removed": cues_removed,
+            "skipped_existing": skipped_existing,
+            "not_found": not_found,
+            "not_found_tracks": not_found_tracks,
+            "backup_path": backup_path,
+            "updated_track_stats": updated_track_stats,
+        }
+    except Exception:
+        try:
+            db.rollback()
+        except Exception:
+            pass
+        raise
+    finally:
+        if owns_db:
+            try:
+                db.close()
+            except Exception:
+                pass
