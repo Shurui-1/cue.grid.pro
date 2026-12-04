@@ -248,6 +248,187 @@ def run_tests():
     if os.path.exists(drop_test_wav):
         os.remove(drop_test_wav)
 
+    print("\n=== 6d. Testing Issue #4: Equal-Kick House / Bass House (Beat 1 vs Beat 3) ===")
+    # 132 BPM: beat = 0.454545s, bar = 1.81818s. Drop starts at 14.90s (8 bars = 14.545s -> offset ~0.355s).
+    # Kicks on beat 1, 2, 3, 4 are equal (beat 3 is even slightly louder to simulate bassline reinforcement),
+    # claps on beats 2 and 4, and phrase synth enters at bar 8 after the drop.
+    rng = np.random.default_rng(42)
+    house_wav = os.path.join(tempfile.gettempdir(), "test_issue4_house_beat3.wav")
+    sr = 22050
+    dur_h = 52.0
+    n_h = int(dur_h * sr)
+    audio_h = np.zeros(n_h, dtype=np.float32)
+    t_h = np.linspace(0, dur_h, n_h, endpoint=False)
+    drop_h = 14.90
+    beat_h = 60.0 / 132.0
+    bar_h = 4.0 * beat_h
+    expected_offset_h = drop_h % bar_h
+
+    # Quiet pad intro
+    intro_end_h = int(drop_h * sr)
+    audio_h[:intro_end_h] += 0.14 * np.sin(2 * np.pi * 260 * t_h[:intro_end_h])
+
+    # Post-drop: equal kicks (beat 3 slightly louder!) + claps on beats 2 & 4 + phrase synth at bar 8
+    num_beats_h = int((dur_h - drop_h) / beat_h)
+    for b in range(num_beats_h):
+        s = int((drop_h + b * beat_h) * sr)
+        if s >= n_h:
+            break
+        k_len = min(int(0.20 * sr), n_h - s)
+        t_k = np.linspace(0, 0.20, k_len, endpoint=False)
+        # Beat 3 slightly louder than Beat 1 (traps naive 2.4*k1 + 1.0*k3 formula!)
+        k_amp = 0.92 if (b % 4 == 2) else 0.85
+        audio_h[s:s + k_len] += k_amp * np.sin(2 * np.pi * (135 * np.exp(-28 * t_k) + 48) * t_k) * np.exp(-12 * t_k)
+        # Clap/snare on beats 2 & 4 (b % 4 in {1, 3})
+        if b % 4 in (1, 3):
+            sn_len = min(int(0.11 * sr), n_h - s)
+            t_sn = np.linspace(0, 0.11, sn_len, endpoint=False)
+            noise = rng.standard_normal(sn_len).astype(np.float32)
+            audio_h[s:s + sn_len] += 0.35 * (0.6 * np.sin(2 * np.pi * 1100 * t_sn) + 0.4 * noise) * np.exp(-22 * t_sn)
+    # Phrase change at 8 bars and 16 bars after drop (mid pad chord entry)
+    p8_s = int((drop_h + 8 * bar_h) * sr)
+    p16_s = int((drop_h + 16 * bar_h) * sr)
+    if p8_s < n_h:
+        audio_h[p8_s:min(p16_s, n_h)] += 0.22 * np.sin(2 * np.pi * 440 * t_h[p8_s:min(p16_s, n_h)])
+    if p16_s < n_h:
+        audio_h[p16_s:] += 0.30 * np.sin(2 * np.pi * 660 * t_h[p16_s:])
+    audio_h /= (np.max(np.abs(audio_h)) + 1e-6)
+    sf.write(house_wav, audio_h, sr)
+
+    res_h = analyze_audio_track(house_wav, min_bpm=60.0, max_bpm=180.0, drop_anchor_mode=True)
+    print(f"House Equal-Kick BPM: {res_h['bpm']} (Expected: 132.0)")
+    print(f"House Drop Time: {res_h['drop_time']}s (Expected: ~{drop_h:.2f}s, NOT beat 3 ~{drop_h + 2*beat_h:.2f}s)")
+    print(f"House First Beat Offset: {res_h['first_beat_offset']}s (Expected: ~{expected_offset_h:.3f}s)")
+    os.remove(house_wav)
+    assert 131.5 <= res_h['bpm'] <= 132.5, f"Expected 132 BPM, got {res_h['bpm']}"
+    assert abs(res_h['drop_time'] - drop_h) < 0.07, f"Drop landed off beat 1 (beat 3 trap?): got {res_h['drop_time']}s vs {drop_h}s"
+    assert abs(res_h['first_beat_offset'] - expected_offset_h) < 0.07, f"Offset off: got {res_h['first_beat_offset']}s vs {expected_offset_h:.3f}s"
+
+    print("\n=== 6e. Testing Issue #4: UKG 2-Step with Off-Beat 16th Hi-Hat & Bass Stab ===")
+    ukg_wav = os.path.join(tempfile.gettempdir(), "test_issue4_ukg_offbeat.wav")
+    dur_u = 48.0
+    n_u = int(dur_u * sr)
+    audio_u = np.zeros(n_u, dtype=np.float32)
+    t_u = np.linspace(0, dur_u, n_u, endpoint=False)
+    drop_u = 14.40
+    beat_u = 60.0 / 136.0
+    bar_u = 4.0 * beat_u
+    expected_offset_u = drop_u % bar_u
+
+    audio_u[:int(drop_u * sr)] += 0.12 * np.sin(2 * np.pi * 220 * t_u[:int(drop_u * sr)])
+    num_bars_u = int((dur_u - drop_u) / bar_u)
+    for bar_i in range(num_bars_u):
+        bar_t = drop_u + bar_i * bar_u
+        # 2-step UKG kick on Beat 1 (0.0) and syncopated Beat 3.5 (2.5 beats)
+        for k_pos in (0.0, 2.5):
+            s = int((bar_t + k_pos * beat_u) * sr)
+            if s < n_u:
+                k_len = min(int(0.18 * sr), n_u - s)
+                t_k = np.linspace(0, 0.18, k_len, endpoint=False)
+                audio_u[s:s + k_len] += 0.90 * np.sin(2 * np.pi * (140 * np.exp(-30 * t_k) + 46) * t_k) * np.exp(-12 * t_k)
+        # Sharp UKG snare on Beats 2 & 4 (1.0 and 3.0 beats)
+        for sn_pos in (1.0, 3.0):
+            s = int((bar_t + sn_pos * beat_u) * sr)
+            if s < n_u:
+                sn_len = min(int(0.10 * sr), n_u - s)
+                t_sn = np.linspace(0, 0.10, sn_len, endpoint=False)
+                audio_u[s:s + sn_len] += 0.65 * np.sin(2 * np.pi * 950 * t_sn) * np.exp(-24 * t_sn)
+        # Loud off-beat 16th hi-hats (+0.25 and +0.75 of every beat) + syncopated 16th mid stab
+        for b_sub in range(4):
+            for hh_off in (0.25, 0.75):
+                s = int((bar_t + (b_sub + hh_off) * beat_u) * sr)
+                if s < n_u:
+                    hh_len = min(int(0.04 * sr), n_u - s)
+                    t_hh = np.linspace(0, 0.04, hh_len, endpoint=False)
+                    # High-frequency metallic hi-hat (~7-9 kHz)
+                    audio_u[s:s + hh_len] += 0.50 * np.sin(2 * np.pi * 7800 * t_hh) * np.exp(-60 * t_hh)
+        # Off-beat 16th bass stab at beat 1.75
+        s_stab = int((bar_t + 1.75 * beat_u) * sr)
+        if s_stab < n_u:
+            st_len = min(int(0.12 * sr), n_u - s_stab)
+            t_st = np.linspace(0, 0.12, st_len, endpoint=False)
+            audio_u[s_stab:s_stab + st_len] += 0.45 * np.sin(2 * np.pi * 110 * t_st) * np.exp(-16 * t_st)
+
+    audio_u /= (np.max(np.abs(audio_u)) + 1e-6)
+    sf.write(ukg_wav, audio_u, sr)
+
+    res_u = analyze_audio_track(ukg_wav, min_bpm=60.0, max_bpm=180.0, drop_anchor_mode=True)
+    print(f"UKG 2-Step BPM: {res_u['bpm']} (Expected: 136.0)")
+    print(f"UKG Drop Time: {res_u['drop_time']}s (Expected: ~{drop_u:.2f}s)")
+    print(f"UKG First Beat Offset: {res_u['first_beat_offset']}s (Expected: ~{expected_offset_u:.3f}s)")
+    os.remove(ukg_wav)
+    assert 135.5 <= res_u['bpm'] <= 136.5, f"Expected 136 BPM, got {res_u['bpm']}"
+    assert abs(res_u['drop_time'] - drop_u) < 0.07, f"UKG drop off-beat: got {res_u['drop_time']}s vs {drop_u}s"
+    assert abs(res_u['first_beat_offset'] - expected_offset_u) < 0.07, f"UKG offset off: got {res_u['first_beat_offset']}s vs {expected_offset_u:.3f}s"
+
+    print("\n=== 6f. Testing Issue #4: 145 BPM UKG with Dotted-Quarter Sub-Bass (2/3 BPM Trap: 96.6 vs 145) ===")
+    trip_wav = os.path.join(tempfile.gettempdir(), "test_issue4_triplet_145bpm.wav")
+    dur_tr = 40.0
+    n_tr = int(dur_tr * sr)
+    audio_tr = np.zeros(n_tr, dtype=np.float32)
+    beat_tr = 60.0 / 145.0
+    bar_tr = 4.0 * beat_tr
+
+    # Dotted-quarter (1.5-beat = 96.67 BPM = 2/3 of 145 BPM) sub-bass pulse across the whole track
+    # (reproduces the exact 96.6 BPM error from Issue #4 on the old analyzer!)
+    step_2_3 = 1.5 * beat_tr
+    for idx_m in range(int(dur_tr / step_2_3)):
+        s = int(idx_m * step_2_3 * sr)
+        if s < n_tr:
+            m_len = min(int(0.18 * sr), n_tr - s)
+            t_m = np.linspace(0, 0.18, m_len, endpoint=False)
+            audio_tr[s:s + m_len] += 0.85 * np.sin(2 * np.pi * (90 * np.exp(-15 * t_m) + 50) * t_m) * np.exp(-10 * t_m)
+
+    # 2-step UKG 145 BPM kick (Beat 1 and 3.5) + backbeat snare on Beats 2 & 4
+    for bar_i in range(int(dur_tr / bar_tr)):
+        bt = bar_i * bar_tr
+        for kp in (0.0, 2.5):
+            s = int((bt + kp * beat_tr) * sr)
+            if s < n_tr:
+                kl = min(int(0.16 * sr), n_tr - s)
+                tk = np.linspace(0, 0.16, kl, endpoint=False)
+                audio_tr[s:s + kl] += 0.70 * np.sin(2 * np.pi * (140 * np.exp(-30 * tk) + 46) * tk) * np.exp(-13 * tk)
+        for sp in (1.0, 3.0):
+            s = int((bt + sp * beat_tr) * sr)
+            if s < n_tr:
+                sl = min(int(0.10 * sr), n_tr - s)
+                ts = np.linspace(0, 0.10, sl, endpoint=False)
+                audio_tr[s:s + sl] += 0.65 * np.sin(2 * np.pi * 950 * ts) * np.exp(-22 * ts)
+
+    audio_tr /= (np.max(np.abs(audio_tr)) + 1e-6)
+    sf.write(trip_wav, audio_tr, sr)
+
+    res_tr = analyze_audio_track(trip_wav, min_bpm=60.0, max_bpm=180.0, drop_anchor_mode=True)
+    print(f"Triplet-Groove 145 BPM Detected: {res_tr['bpm']} (Expected: ~145.0, NOT 2/3 ~96.6)")
+    os.remove(trip_wav)
+    assert 144.0 <= res_tr['bpm'] <= 146.0, f"Fell into 2/3 BPM trap! Expected ~145 BPM, got {res_tr['bpm']}"
+
+    print("\n=== 6g. Testing Real 96 BPM Track (Must NOT Falsely Jump x1.5 to 144 BPM) ===")
+    hip_wav = os.path.join(tempfile.gettempdir(), "test_issue4_real_96bpm.wav")
+    dur_hp = 36.0
+    n_hp = int(dur_hp * sr)
+    audio_hp = np.zeros(n_hp, dtype=np.float32)
+    beat_hp = 60.0 / 96.0
+    for b in range(int(dur_hp / beat_hp)):
+        s = int(b * beat_hp * sr)
+        if s >= n_hp:
+            break
+        if b % 4 in (0, 2):
+            k_len = min(int(0.22 * sr), n_hp - s)
+            t_k = np.linspace(0, 0.22, k_len, endpoint=False)
+            audio_hp[s:s + k_len] += 0.90 * np.sin(2 * np.pi * (135 * np.exp(-25 * t_k) + 45) * t_k) * np.exp(-10 * t_k)
+        if b % 4 in (1, 3):
+            sn_len = min(int(0.12 * sr), n_hp - s)
+            t_sn = np.linspace(0, 0.12, sn_len, endpoint=False)
+            audio_hp[s:s + sn_len] += 0.65 * np.sin(2 * np.pi * 900 * t_sn) * np.exp(-20 * t_sn)
+    audio_hp /= (np.max(np.abs(audio_hp)) + 1e-6)
+    sf.write(hip_wav, audio_hp, sr)
+
+    res_hp = analyze_audio_track(hip_wav, min_bpm=60.0, max_bpm=180.0, drop_anchor_mode=True)
+    print(f"Real 96 BPM Detected: {res_hp['bpm']} (Expected: ~96.0, NOT 144.0)")
+    os.remove(hip_wav)
+    assert 95.0 <= res_hp['bpm'] <= 97.0, f"Real 96 BPM falsely jumped! Got {res_hp['bpm']}"
+
     print("\n=== 6c. Testing Rekordbox XML Pre-Analyzed Beatgrid Import (Cue-Only Workflow) ===")
     sample_rb_xml = """<?xml version="1.0" encoding="UTF-8"?>
 <DJ_PLAYLISTS Version="1.0.0">

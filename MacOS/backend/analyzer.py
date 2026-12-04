@@ -153,6 +153,97 @@ def fast_extract_peaks_and_duration(file_path: str, fallback_duration: float, bp
 import scipy.signal
 
 
+def _score_4_4_drum_grid(
+    kick_env: np.ndarray,
+    snare_env: np.ndarray,
+    env_times: np.ndarray,
+    bpm: float,
+    start_time: float = 0.0,
+    max_bars: int = 16
+) -> float:
+    """
+    Evaluates how cleanly a candidate BPM aligns with a 4/4 kick + backbeat-snare drum grid.
+    Used to distinguish true tempo from 2/3 or 3/2 triplet/dotted-note polyrhythm traps
+    (e.g. 96.67 BPM dotted-quarter bassline vs 145 BPM 4/4 drums) without causing false jumps
+    on genuine 96 BPM tracks.
+    """
+    if bpm <= 0 or len(env_times) < 8:
+        return -1e9
+
+    duration = float(env_times[-1])
+    beat_sec = 60.0 / bpm
+    bar_sec = 4.0 * beat_sec
+    avail_bars = int((duration - start_time) // bar_sec)
+    if avail_bars < 2:
+        start_time = 0.0
+        avail_bars = int(duration // bar_sec)
+    if avail_bars < 2:
+        return -1e9
+
+    num_bars = min(max_bars, avail_bars)
+    bar_offsets = np.arange(num_bars, dtype=np.float64) * bar_sec
+
+    # Normalize envelopes to [0, ~1] scale for stable cross-band weighting
+    k_scale = float(np.percentile(kick_env, 98)) + 1e-6
+    s_scale = float(np.percentile(snare_env, 98)) + 1e-6
+    k_norm = kick_env / k_scale
+    s_norm = snare_env / s_scale
+    # Isolate true snare/clap transients from low-band kick harmonics bleeding into mid-band
+    s_pure = np.maximum(0.0, s_norm - 0.85 * k_norm)
+
+    # Search beat phase in [0, beat_sec) with 24 steps (~15-25ms resolution)
+    best_score = -1e9
+    for phi in np.linspace(0.0, beat_sec, 24, endpoint=False):
+        base = start_time + phi + bar_offsets
+        b1 = base
+        b2 = base + beat_sec
+        b3 = base + 2.0 * beat_sec
+        b4 = base + 3.0 * beat_sec
+
+        k1 = float(np.mean(np.interp(b1, env_times, k_norm)))
+        k2 = float(np.mean(np.interp(b2, env_times, k_norm)))
+        k3 = float(np.mean(np.interp(b3, env_times, k_norm)))
+        k4 = float(np.mean(np.interp(b4, env_times, k_norm)))
+
+        sp1 = float(np.mean(np.interp(b1, env_times, s_pure)))
+        sp2 = float(np.mean(np.interp(b2, env_times, s_pure)))
+        sp3 = float(np.mean(np.interp(b3, env_times, s_pure)))
+        sp4 = float(np.mean(np.interp(b4, env_times, s_pure)))
+
+        # Off-beat samples at 1/3, 1/2, and 2/3 of each beat catch 2/3 and 3/2 grid mismatches
+        off_t = np.concatenate([
+            b1 + (1.0 / 3.0) * beat_sec, b1 + 0.5 * beat_sec, b1 + (2.0 / 3.0) * beat_sec,
+            b2 + (1.0 / 3.0) * beat_sec, b2 + 0.5 * beat_sec, b2 + (2.0 / 3.0) * beat_sec,
+            b3 + (1.0 / 3.0) * beat_sec, b3 + 0.5 * beat_sec, b3 + (2.0 / 3.0) * beat_sec,
+            b4 + (1.0 / 3.0) * beat_sec, b4 + 0.5 * beat_sec, b4 + (2.0 / 3.0) * beat_sec,
+        ])
+        k_off = float(np.mean(np.interp(off_t, env_times, k_norm)))
+        sp_off = float(np.mean(np.interp(off_t, env_times, s_pure)))
+
+        # Require drum activity on both odd and even beat pairs (prevents empty half-beats scoring high)
+        h1, h2, h3, h4 = max(k1, sp1), max(k2, sp2), max(k3, sp3), max(k4, sp4)
+        pair_balance = 0.35 * min(h1 + h3, h2 + h4)
+
+        # Check both even/odd backbeat rotations (snare on {2,4} vs {1,3})
+        rot_a = (
+            0.40 * (k1 + k3) + 0.25 * (k2 + k4)
+            + pair_balance
+            + 1.65 * max(0.0, (sp2 + sp4) - 0.85 * (sp1 + sp3))
+            - 0.65 * (k_off + sp_off)
+        )
+        rot_b = (
+            0.40 * (k2 + k4) + 0.25 * (k1 + k3)
+            + pair_balance
+            + 1.65 * max(0.0, (sp1 + sp3) - 0.85 * (sp2 + sp4))
+            - 0.65 * (k_off + sp_off)
+        )
+        score = max(rot_a, rot_b)
+        if score > best_score:
+            best_score = score
+
+    return float(best_score)
+
+
 def estimate_accurate_bpm(
     y: np.ndarray,
     sr: int,
@@ -331,6 +422,30 @@ def estimate_accurate_bpm(
     while best_bpm > max_bpm:
         best_bpm /= 2.0
 
+    # Check 3/2 and 2/3 triplet/dotted-rhythm harmonic traps (e.g. 96.6 vs 145 BPM)
+    # Only switch if the 3/2 or 2/3 ratio stays inside [min_bpm, max_bpm] and aligns
+    # substantially better with the 4/4 kick + backbeat-snare drum grid.
+    tag_locks_best = bool(
+        bpm_tag and (
+            abs(best_bpm - bpm_tag) < 1.0
+            or abs(best_bpm - bpm_tag * 2.0) < 1.0
+            or abs(best_bpm - bpm_tag / 2.0) < 1.0
+        )
+    )
+    if not tag_locks_best and len(onset_low) > 32:
+        env_times = librosa.frames_to_time(np.arange(len(onset_low)), sr=sr, hop_length=hop_length)
+        base_grid_score = _score_4_4_drum_grid(onset_low, onset_mid, env_times, best_bpm, start_time=0.0, max_bars=16)
+        best_ratio_bpm = best_bpm
+        best_ratio_score = base_grid_score
+        for ratio in (1.5, 2.0 / 3.0):
+            cand = best_bpm * ratio
+            if min_bpm <= cand <= max_bpm:
+                cand_score = _score_4_4_drum_grid(onset_low, onset_mid, env_times, cand, start_time=0.0, max_bars=16)
+                if cand_score > best_ratio_score * 1.18 and cand_score > 0.25:
+                    best_ratio_score = cand_score
+                    best_ratio_bpm = cand
+        best_bpm = best_ratio_bpm
+
     return float(round(best_bpm))
 
 
@@ -402,10 +517,11 @@ def detect_accurate_first_beat(y: np.ndarray, sr: int, bpm: float) -> float:
                 k3 = np.interp(b3, env_times, kick_env)
                 s1 = np.interp(b1, env_times, snare_env)
                 s2 = np.interp(b2, env_times, snare_env)
+                s3 = np.interp(b3, env_times, snare_env)
                 s4 = np.interp(b4, env_times, snare_env)
 
-                # Reward kick on Beat 1 & 3, snare on Beat 2 & 4. Penalize snare on Beat 1!
-                score += (2.0 * k1 + 1.0 * k3 + 1.5 * s2 + 1.5 * s4 - 2.0 * s1)
+                # Reward kick on Beat 1 & 3, snare on Beat 2 & 4. Penalize snare on Beat 1 AND Beat 3!
+                score += (2.0 * k1 + 1.0 * k3 + 1.5 * s2 + 1.5 * s4 - 2.0 * s1 - 2.0 * s3)
 
             if score > best_score:
                 best_score = score
@@ -460,12 +576,12 @@ def analyze_drop_anchored_grid(
     nyq = sr / 2.0
     hop_length = 256  # Higher time resolution (~11.6ms at 22050Hz) for precise drop transient locking
 
-    # 1. Bandpass filters for Sub-Bass (30-150 Hz) and Snare/Percussion (300-3500 Hz)
+    # 1. Bandpass filters for Sub-Bass/Kick (30-150 Hz) and Snare/Clap body (300-2200 Hz, excludes hi-hats >4kHz)
     try:
         b_sub, a_sub = scipy.signal.butter(2, [30.0 / nyq, 150.0 / nyq], btype='bandpass')
         y_sub = scipy.signal.filtfilt(b_sub, a_sub, y)
 
-        b_mid, a_mid = scipy.signal.butter(2, [300.0 / nyq, 3500.0 / nyq], btype='bandpass')
+        b_mid, a_mid = scipy.signal.butter(2, [300.0 / nyq, 2200.0 / nyq], btype='bandpass')
         y_mid = scipy.signal.filtfilt(b_mid, a_mid, y)
     except Exception:
         y_sub = y
@@ -566,12 +682,33 @@ def analyze_drop_anchored_grid(
     comb_drop_env = 0.65 * kick_drop_env + 0.35 * snare_drop_env
 
     refined_bpm = float(initial_bpm)
+
+    # Check 3/2 and 2/3 triplet/dotted-rhythm tempo trap right inside the post-drop section
+    # where drums are strongest (catches e.g. 96.6 vs 145 BPM and 93.3 vs 140 BPM).
+    drop_eval_start = coarse_drop_time if coarse_drop_time < duration - 8.0 else 0.0
+    base_drop_grid_score = _score_4_4_drum_grid(
+        kick_env_norm, snare_env_norm, env_times, refined_bpm, start_time=drop_eval_start, max_bars=16
+    )
+    for ratio in (1.5, 2.0 / 3.0):
+        cand_ratio_bpm = initial_bpm * ratio
+        if min_bpm <= cand_ratio_bpm <= max_bpm:
+            cand_score = _score_4_4_drum_grid(
+                kick_env_norm, snare_env_norm, env_times, cand_ratio_bpm, start_time=drop_eval_start, max_bars=16
+            )
+            if cand_score > base_drop_grid_score * 1.15 and cand_score > 0.25:
+                base_drop_grid_score = cand_score
+                refined_bpm = float(round(cand_ratio_bpm, 2))
+
+    # Refresh drop window size if 3/2 check changed tempo
+    base_bpm_for_refine = refined_bpm
+    frames_per_bar = max(4, int(round((4.0 * 60.0 / base_bpm_for_refine) * sr / hop_length)))
+
     if len(comb_drop_env) > frames_per_bar * 4:
         frame_rate = sr / hop_length
-        # Search around initial_bpm (±1.5 BPM with 0.02 BPM precision, plus exact integer BPMs)
+        # Search around base_bpm_for_refine (±1.5 BPM with 0.02 BPM precision, plus exact integer BPMs)
         bpm_candidates = np.unique(np.concatenate([
-            np.linspace(initial_bpm - 1.5, initial_bpm + 1.5, 151),
-            np.array([round(initial_bpm - 1), round(initial_bpm), round(initial_bpm + 1)], dtype=float)
+            np.linspace(base_bpm_for_refine - 1.5, base_bpm_for_refine + 1.5, 151),
+            np.array([round(base_bpm_for_refine - 1), round(base_bpm_for_refine), round(base_bpm_for_refine + 1)], dtype=float)
         ]))
         bpm_candidates = bpm_candidates[(bpm_candidates >= min_bpm) & (bpm_candidates <= max_bpm)]
 
@@ -607,76 +744,141 @@ def analyze_drop_anchored_grid(
 
     beat_sec = 60.0 / refined_bpm
     bar_sec = 4.0 * beat_sec
+    frames_per_bar = max(4, int(round(bar_sec * sr / hop_length)))
+    frames_per_beat = max(1, int(round(beat_sec * sr / hop_length)))
 
-    # 4. Lock Exact Downbeat of the First Drop (`drop_time`)
-    # Search in window [coarse_drop_time - 1.5*bar_sec, coarse_drop_time + 1.5*bar_sec]
-    search_start = max(0.0, coarse_drop_time - 1.25 * bar_sec)
-    search_end = min(duration - bar_sec, coarse_drop_time + 1.25 * bar_sec)
+    # 4. Two-Stage Beatgrid & First-Drop Downbeat Locking
+    # Stage A: Lock exact quarter-note beat phase theta in [0, beat_sec) using low-band kick
+    #          (30-150 Hz) + body snare backbeat (300-2200 Hz, excluding off-beat hi-hats).
+    eval_start = coarse_drop_time + beat_sec if (coarse_drop_time > 0.0 and coarse_drop_time + 4.0 * bar_sec < duration) else coarse_drop_time
+    num_eval_beats = int(min(64, max(8, (duration - eval_start) // beat_sec)))
+    beat_offsets_arr = np.arange(num_eval_beats, dtype=np.float64) * beat_sec
 
+    best_beat_phase = 0.0
+    best_beat_score = -1e9
+    for theta in np.arange(0.0, beat_sec, 0.004):  # 4ms resolution
+        base_t = eval_start - (eval_start % beat_sec) + theta
+        if base_t < eval_start:
+            base_t += beat_sec
+        bt = base_t + beat_offsets_arr
+        bt = bt[bt < duration]
+        if len(bt) < 4:
+            continue
+
+        k_vals = np.interp(bt, env_times, kick_env_norm)
+        s_vals = np.interp(bt, env_times, snare_env_norm)
+
+        k_all = float(np.mean(k_vals))
+        k_even = float(np.mean(k_vals[0::2]))
+        k_odd = float(np.mean(k_vals[1::2])) if len(k_vals) > 1 else 0.0
+        s_even = float(np.mean(s_vals[0::2]))
+        s_odd = float(np.mean(s_vals[1::2])) if len(s_vals) > 1 else 0.0
+
+        # Works for both 4-on-the-floor (kick on every beat) and 2-step UKG/Breaks (kick on 1 + snare on 2&4)
+        kick_pulse = 0.65 * k_all + 0.35 * max(k_even, k_odd)
+        snare_backbeat = max(s_even - 0.5 * s_odd, s_odd - 0.5 * s_even, 0.0)
+        b_score = 1.45 * kick_pulse + 1.0 * snare_backbeat
+
+        if b_score > best_beat_score:
+            best_beat_score = b_score
+            best_beat_phase = float(theta)
+
+    # Stage B: Determine which individual beat near coarse_drop_time is Bar 1, Beat 1 of the First Drop.
+    # Evaluating EVERY beat (not just multiples of 4 beats) lets the drop's sub-bass step jump
+    # and macro phrase boundaries decisively separate Beat 1 from Beat 3 (half-bar phase errors).
+    search_start = max(0.0, coarse_drop_time - 1.5 * bar_sec)
+    search_end = min(duration - bar_sec, coarse_drop_time + 1.5 * bar_sec)
     if search_end <= search_start:
         search_start = 0.0
         search_end = min(duration, bar_sec * 2.0)
 
-    # First, find the bar phase [0, bar_sec) inside the post-drop section that best aligns with
-    # Kick on Beat 1 & 3 and Snare on Beat 2 & 4 over 16 bars after the drop
-    phase_candidates = np.arange(0.0, bar_sec, 0.004)  # 4ms resolution
-    best_phase_score = -1e9
-    best_bar_phase = 0.0
+    # Precompute lightweight 16-band Mel spectrogram for phrase-boundary spectral novelty (4/8/16 bars)
+    phrase_hop = 512
+    S_phrase = librosa.feature.melspectrogram(y=y, sr=sr, n_mels=16, fmax=8000, hop_length=phrase_hop)
+    S_phrase_db = librosa.power_to_db(S_phrase, ref=np.max)
+    S_phrase_norm = (S_phrase_db - np.mean(S_phrase_db, axis=1, keepdims=True)) / (
+        np.std(S_phrase_db, axis=1, keepdims=True) + 1e-6
+    )
+    phrase_fps = sr / phrase_hop
+
+    min_b_idx = int(math.floor((search_start - best_beat_phase) / beat_sec))
+    max_b_idx = int(math.ceil((search_end - best_beat_phase) / beat_sec))
     num_eval_bars = int(min(16, max(4, (duration - coarse_drop_time) // bar_sec)))
+    bar_idx_arr = np.arange(num_eval_bars, dtype=np.float64) * bar_sec
 
-    for phi in phase_candidates:
-        # Anchor candidate bar start near coarse_drop_time
-        base_bar_t = coarse_drop_time - (coarse_drop_time % bar_sec) + phi
-        if base_bar_t < coarse_drop_time - 0.5 * bar_sec:
-            base_bar_t += bar_sec
+    best_drop_time = max(0.0, best_beat_phase)
+    best_downbeat_score = -1e9
 
-        score = 0.0
-        for k in range(num_eval_bars):
-            b_start = base_bar_t + k * bar_sec
-            b1 = b_start
-            b2 = b_start + beat_sec
-            b3 = b_start + 2.0 * beat_sec
-            b4 = b_start + 3.0 * beat_sec
-
-            k1 = np.interp(b1, env_times, kick_env_norm)
-            k3 = np.interp(b3, env_times, kick_env_norm)
-            s1 = np.interp(b1, env_times, snare_env_norm)
-            s2 = np.interp(b2, env_times, snare_env_norm)
-            s4 = np.interp(b4, env_times, snare_env_norm)
-
-            # Weight the first 4 bars of the drop extra heavily
-            bar_w = 1.5 if k < 4 else 1.0
-            score += bar_w * (2.4 * k1 + 1.0 * k3 + 1.6 * s2 + 1.6 * s4 - 2.2 * s1)
-
-        if score > best_phase_score:
-            best_phase_score = score
-            best_bar_phase = phi
-
-    # Snap exact drop timestamp to the bar downbeat closest to the drop impact transient
-    best_drop_time = best_bar_phase
-    min_k = int(math.floor((search_start - best_bar_phase) / bar_sec))
-    max_k = int(math.ceil((search_end - best_bar_phase) / bar_sec))
-
-    best_transient_score = -1e9
-    for k in range(min_k, max_k + 1):
-        cand_drop_t = best_bar_phase + k * bar_sec
-        if cand_drop_t < 0.0 or cand_drop_t >= duration - beat_sec:
+    for b_idx in range(min_b_idx, max_b_idx + 1):
+        cand_t = best_beat_phase + b_idx * beat_sec
+        if cand_t < 0.0 or cand_t >= duration - beat_sec:
             continue
 
-        # Check kick transient right on cand_drop_t and sustained sub-bass immediately after vs before
-        k_hit = float(np.interp(cand_drop_t, env_times, kick_env_norm))
-        f_idx = int(round(cand_drop_t * sr / hop_length))
-        pre_f = max(0, f_idx - frames_per_bar * 2)
-        post_f = min(len(rms_sub_norm), f_idx + frames_per_bar * 4)
+        # 1) Drop Impact Score: sharp sub-bass & full-band jump RIGHT at cand_t.
+        #    On Beat 1 of the drop, the 2 beats immediately before are quiet and the bar after is loud.
+        #    On Beat 3 of the drop, the 2 beats before ALREADY contain Beats 1 & 2 of the drop -> tiny jump!
+        f_idx = int(round(cand_t * sr / hop_length))
+        pre_short_f = max(0, f_idx - frames_per_beat * 2)
+        post_short_f = min(len(rms_sub_norm), f_idx + frames_per_bar)
+        pre_med_f = max(0, f_idx - frames_per_bar * 2)
+        post_med_f = min(len(rms_sub_norm), f_idx + frames_per_bar * 4)
 
-        sub_before = float(np.mean(rms_sub_norm[pre_f:f_idx])) if f_idx > pre_f else 0.0
-        sub_after = float(np.mean(rms_sub_norm[f_idx:post_f])) if post_f > f_idx else 0.0
-        prox_weight = np.exp(-0.5 * ((cand_drop_t - coarse_drop_time) / (bar_sec * 1.5)) ** 2)
+        sub_pre_s = float(np.mean(rms_sub_norm[pre_short_f:f_idx])) if f_idx > pre_short_f else 0.0
+        sub_post_s = float(np.mean(rms_sub_norm[f_idx:post_short_f])) if post_short_f > f_idx else 0.0
+        sub_pre_m = float(np.mean(rms_sub_norm[pre_med_f:f_idx])) if f_idx > pre_med_f else 0.0
+        sub_post_m = float(np.mean(rms_sub_norm[f_idx:post_med_f])) if post_med_f > f_idx else 0.0
 
-        t_score = (k_hit * 1.5 + max(0.0, sub_after - 0.7 * sub_before) * 2.5 + sub_after) * prox_weight
-        if t_score > best_transient_score:
-            best_transient_score = t_score
-            best_drop_time = cand_drop_t
+        full_pre_s = float(np.mean(rms_full_norm[pre_short_f:f_idx])) if f_idx > pre_short_f else 0.0
+        full_post_s = float(np.mean(rms_full_norm[f_idx:post_short_f])) if post_short_f > f_idx else 0.0
+
+        short_sub_jump = max(0.0, sub_post_s - 0.90 * sub_pre_s)
+        med_sub_jump = max(0.0, sub_post_m - 0.80 * sub_pre_m)
+        short_full_jump = max(0.0, full_post_s - 0.90 * full_pre_s)
+        k_hit = float(np.interp(cand_t, env_times, kick_env_norm))
+
+        drop_impact = 3.2 * short_sub_jump + 1.6 * med_sub_jump + 1.0 * short_full_jump + 0.8 * k_hit
+
+        # 2) 4/4 Backbeat Pattern Score (penalizes snare on BOTH Beat 1 AND Beat 3!)
+        b1_t = cand_t + bar_idx_arr
+        valid_mask = (b1_t + 3.0 * beat_sec) < duration
+        b1_t = b1_t[valid_mask]
+        if len(b1_t) > 0:
+            k1 = float(np.mean(np.interp(b1_t, env_times, kick_env_norm)))
+            k3 = float(np.mean(np.interp(b1_t + 2.0 * beat_sec, env_times, kick_env_norm)))
+            s1 = float(np.mean(np.interp(b1_t, env_times, snare_env_norm)))
+            s2 = float(np.mean(np.interp(b1_t + beat_sec, env_times, snare_env_norm)))
+            s3 = float(np.mean(np.interp(b1_t + 2.0 * beat_sec, env_times, snare_env_norm)))
+            s4 = float(np.mean(np.interp(b1_t + 3.0 * beat_sec, env_times, snare_env_norm)))
+            # Keep k1 vs k3 nearly balanced (1.0 vs 0.85) so equal/louder beat-3 kicks cannot beat drop/phrase cues
+            pattern_score = (1.5 * (s2 + s4) - 2.2 * (s1 + s3)) + (1.0 * k1 + 0.85 * k3)
+        else:
+            pattern_score = 0.0
+
+        # 3) Phrase-Boundary Spectral Novelty Score (changes every 4/8/16 bars land on Beat 1, not Beat 3)
+        phrase_vals = []
+        phrase_win = max(4, int(round(2.0 * bar_sec * phrase_fps)))
+        for m in range(1, 13):  # check +4, +8, +12, ..., +48 bars after cand_t
+            bt_phrase = cand_t + m * 4.0 * bar_sec
+            if bt_phrase >= duration - bar_sec:
+                break
+            pf = int(round(bt_phrase * phrase_fps))
+            p_pre0 = max(0, pf - phrase_win)
+            p_post1 = min(S_phrase_norm.shape[1], pf + phrase_win)
+            if pf > p_pre0 and p_post1 > pf:
+                v_pre = np.mean(S_phrase_norm[:, p_pre0:pf], axis=1)
+                v_post = np.mean(S_phrase_norm[:, pf:p_post1], axis=1)
+                dist = float(np.linalg.norm(v_post - v_pre)) / math.sqrt(S_phrase_norm.shape[0])
+                w_m = 1.5 if (m % 2 == 0) else 1.0  # extra weight on 8/16-bar boundaries
+                phrase_vals.append(w_m * dist)
+        phrase_score = float(np.mean(phrase_vals)) if phrase_vals else 0.0
+
+        # Gentle proximity prior around coarse_drop_time
+        prox_weight = math.exp(-0.5 * ((cand_t - coarse_drop_time) / (bar_sec * 1.5)) ** 2)
+
+        total_score = (drop_impact * 2.2 + phrase_score * 1.4 + pattern_score * 1.2) * (0.75 + 0.25 * prox_weight)
+        if total_score > best_downbeat_score:
+            best_downbeat_score = total_score
+            best_drop_time = cand_t
 
     # 5. Back-propagate the Beatgrid from `best_drop_time` to the beginning of the track
     # Prefer phrasing multiples (16, 8, or 4 bars before the drop) if they align near the track's start
