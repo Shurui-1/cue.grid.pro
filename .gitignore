@@ -35,6 +35,7 @@ MacOS/build/CueGridPro/
 !WIN/build/*.bat
 !WIN/CueGridPro/build/*.py
 !WIN/CueGridPro/build/*.bat
+!WIN/CueGridPro/build/*.cs
 !MacOS/build/*.py
 !MacOS/build/*.sh
 dist/

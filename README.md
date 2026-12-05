@@ -50,16 +50,11 @@ The repository is organized into two independent folders for each operating syst
 ```text
 cue.grid.pro/
 ├── WIN/                          # Independent Windows version
-│   ├── CueGrid Pro.vbs           # One-click app launcher (auto-setup on first run)
+│   ├── CueGrid Pro.exe           # One-click native Windows launcher (auto-setup on first run)
 │   └── CueGridPro/               # All source code, assets, and build scripts
-│       ├── backend/              # FastAPI, Librosa/SciPy analyzer, Rekordbox XML
+│       ├── backend/              # FastAPI, Librosa/SciPy analyzer, Rekordbox XML & DB, launcher
 │       ├── frontend/             # Web UI (EN/DE/RU), Waveform player
-│       ├── build/                # PyInstaller (.exe) build scripts & tests
-│       ├── start.py              # Windows entry point
-│       ├── start.bat             # Setup & console launcher with logs
-│       ├── Launch_CueGridPro.vbs # Silent launcher
-│       ├── Launch_CueGridPro.bat # BAT launcher
-│       ├── setup_shortcut.bat    # Creates "CueGrid Pro" icon shortcut in WIN/
+│       ├── build/                # Native .exe launcher source, build scripts & tests
 │       └── requirements.txt      # Python dependencies
 ├── MacOS/                        # Independent macOS version (Apple Silicon & Intel)
 │   ├── backend/                  # FastAPI (native macOS Finder dialogs via osascript)
@@ -94,9 +89,9 @@ Choose the guide for your operating system:
      cd cue.grid.pro/WIN
      ```
 2. **Install & Launch (One Click):**
-   - Double-click **`CueGrid Pro.vbs`** inside the `WIN` folder.
-   - On the **first run**, it automatically creates an isolated Python virtual environment (`.venv`), installs all required libraries, generates a **`CueGrid Pro`** shortcut with the app icon right inside `WIN/`, and opens the app.
-   - On **every next launch**, double-clicking `CueGrid Pro` (or `CueGrid Pro.vbs`) opens the app immediately without any black console window.
+   - Double-click **`CueGrid Pro.exe`** inside the `WIN` folder.
+   - On the **first run**, it automatically creates an isolated Python virtual environment (`.venv`), installs all required libraries, and opens the app.
+   - On **every next launch**, double-clicking **`CueGrid Pro.exe`** opens the app immediately without any black console window.
 
 ---
 
@@ -185,16 +180,11 @@ This project is distributed under the [MIT License](LICENSE).
 ```text
 cue.grid.pro/
 ├── WIN/                       # Независимая версия для Windows
-│   ├── CueGrid Pro.vbs        # Ссылка-лаунчер для запуска приложения в 1 клик
+│   ├── CueGrid Pro.exe        # Нативный лаунчер для запуска приложения в 1 клик
 │   └── CueGridPro/            # Папка со всем кодом, ресурсами и скриптами
-│       ├── backend/           # FastAPI, Librosa/SciPy анализатор, Rekordbox XML
+│       ├── backend/           # FastAPI, Librosa/SciPy анализатор, Rekordbox XML и БД, лаунчер
 │       ├── frontend/          # Веб-интерфейс (EN/DE/RU), плеер Waveform
-│       ├── build/             # Скрипты PyInstaller (.exe) и тесты
-│       ├── start.py           # Точка входа Windows
-│       ├── start.bat          # Первичная установка и консольный запуск
-│       ├── Launch_CueGridPro.vbs # Тихий запуск без окна консоли
-│       ├── Launch_CueGridPro.bat # BAT-лаунчер
-│       ├── setup_shortcut.bat # Создаёт ярлык «CueGrid Pro» с иконкой в WIN/
+│       ├── build/             # Исходник .exe-лаунчера, скрипты сборки и тесты
 │       └── requirements.txt   # Зависимости Python
 ├── MacOS/                     # Независимая версия для macOS (Apple Silicon & Intel)
 │   ├── backend/               # FastAPI (нативные Finder-диалоги через osascript)
@@ -229,9 +219,9 @@ cue.grid.pro/
      cd cue.grid.pro/WIN
      ```
 2. **Установка и запуск (в 1 клик):**
-   - Дважды кликните по файлу **`CueGrid Pro.vbs`** внутри папки `WIN`.
-   - При **первом запуске** программа сама создаст локальное виртуальное окружение `.venv`, установит все нужные библиотеки, создаст красивый ярлык **`CueGrid Pro`** с иконкой прямо в папке `WIN` и откроет приложение.
-   - При **всех следующих запусках** программа будет открываться мгновенно и без чёрных окон консоли.
+   - Дважды кликните по файлу **`CueGrid Pro.exe`** внутри папки `WIN`.
+   - При **первом запуске** программа сама создаст локальное виртуальное окружение `.venv`, установит все нужные библиотеки и откроет приложение.
+   - При **всех следующих запусках** **`CueGrid Pro.exe`** открывает программу мгновенно и без чёрных окон консоли.
 
 ---
 

@@ -93,7 +93,7 @@ def build():
         "--exclude-module", "pytest"
     ]
 
-    start_script = os.path.join(proj_dir, "start.py")
+    start_script = os.path.join(proj_dir, "backend", "launcher.py")
     dist_dir = os.path.join(proj_dir, "dist")
 
     pyinstaller_args = [
